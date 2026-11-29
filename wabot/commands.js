@@ -793,23 +793,50 @@ async function createTextSticker(text, packName = "AuraFlow Bot", authorName = "
 
 async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName = "Ing. Santiago Delgado Leiva", textOverlay = "") {
   let imgBuf = inputBuffer;
-  if (
+  if (!imgBuf || imgBuf.length === 0) return null;
+
+  const isVideo = Boolean(
     imgBuf &&
     imgBuf.length > 8 &&
     (imgBuf.toString("ascii", 4, 8) === "ftyp" ||
       imgBuf.slice(0, 4).toString("hex") === "1a45dfa3" ||
-      imgBuf.slice(0, 3).toString("ascii") === "FLV")
-  ) {
+      imgBuf.slice(0, 3).toString("ascii") === "FLV" ||
+      (imgBuf.slice(0, 4).toString("ascii") === "RIFF" && imgBuf.includes(Buffer.from("ANIM"))) ||
+      imgBuf.slice(0, 3).toString("ascii") === "GIF")
+  );
+
+  // Si es un video o GIF animado -> Convertir directamente a Sticker Animado WebP de WhatsApp
+  if (isVideo) {
     const tmpIn = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`;
-    const tmpOut = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.png`;
+    const tmpOut = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.webp`;
     try {
       fs.writeFileSync(tmpIn, imgBuf);
       const { execSync } = require("child_process");
-      execSync(`ffmpeg -y -i "${tmpIn}" -vframes 1 "${tmpOut}" 2>/dev/null`, { timeout: 15000 });
-      if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) {
-        imgBuf = fs.readFileSync(tmpOut);
+      let vf = "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(512-iw)/2:(512-ih)/2:color=#00000000";
+      if (textOverlay && typeof textOverlay === "string" && textOverlay.trim().length > 0) {
+        const cleanText = textOverlay.trim().replace(/['"\\]/g, "");
+        vf += `,drawtext=text='${cleanText}':fontcolor=white:fontsize=36:x=(w-text_w)/2:y=h-th-25:borderw=3:bordercolor=black`;
       }
-    } catch {} finally {
+      execSync(`ffmpeg -y -i "${tmpIn}" -t 6 -vf "${vf}" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 45 -loop 0 -an -vsync 0 "${tmpOut}" 2>/dev/null`, { timeout: 25000 });
+      let outSize = fs.existsSync(tmpOut) ? fs.statSync(tmpOut).size : 0;
+      if (outSize > 950000) {
+        // Reducir resolución y FPS si excede 950KB (WhatsApp rechaza stickers > 1MB)
+        execSync(`ffmpeg -y -i "${tmpIn}" -t 5 -vf "scale=384:384:force_original_aspect_ratio=decrease,fps=12,pad=384:384:(384-iw)/2:(384-ih)/2:color=#00000000" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 35 -loop 0 -an -vsync 0 "${tmpOut}" 2>/dev/null`, { timeout: 25000 });
+      }
+      if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) {
+        const animWebp = fs.readFileSync(tmpOut);
+        return await addStickerExif(animWebp, packName, authorName);
+      }
+    } catch (errAnim) {
+      // Fallback a extraer 1 frame si fallara la animación
+      const tmpOutFrame = `/tmp/vid_frame_${Date.now()}.png`;
+      try {
+        const { execSync } = require("child_process");
+        execSync(`ffmpeg -y -i "${tmpIn}" -vframes 1 "${tmpOutFrame}" 2>/dev/null`, { timeout: 10000 });
+        if (fs.existsSync(tmpOutFrame)) imgBuf = fs.readFileSync(tmpOutFrame);
+      } catch {}
+      try { fs.unlinkSync(tmpOutFrame); } catch {}
+    } finally {
       try { fs.unlinkSync(tmpIn); } catch {}
       try { fs.unlinkSync(tmpOut); } catch {}
     }
