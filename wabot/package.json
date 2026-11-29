@@ -4,7 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "postinstall": "node scripts/patch-baileys.js",
+    "patch:baileys": "node scripts/patch-baileys.js",
+    "start": "node index.js"
   },
   "keywords": [],
   "author": "",

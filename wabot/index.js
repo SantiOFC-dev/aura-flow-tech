@@ -649,6 +649,14 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
       audio: proto.Message.AudioMessage.create(audioMsgObj),
     });
 
+    if (quotedMsg) {
+      soundSticker.contextInfo = proto.ContextInfo.create({
+        stanzaId: quotedMsg.key?.id,
+        participant: quotedMsg.key?.participant || quotedMsg.key?.remoteJid,
+        quotedMessage: quotedMsg.message,
+      });
+    }
+
     const soundStickerMsg = proto.Message.create({
       soundStickerMessage: proto.Message.FutureProofMessage.create({
         message: proto.Message.create({
@@ -1507,32 +1515,32 @@ async function startWhatsAppBot() {
             if (result.stickerBuffer) {
               const isAnimStk = Boolean(result.stickerBuffer && (result.stickerBuffer.includes(Buffer.from("ANIM")) || result.stickerBuffer.includes(Buffer.from("ANMF"))));
 
-              // Envío garantizado del Sticker Animado / Estático a WhatsApp
+              // Si tiene texto para TTS pero no buffer, sintetizarlo
+              if (!result.audioBuffer && result.ttsText) {
+                try {
+                  result.audioBuffer = await synthesizeVoiceNoteOgg(result.ttsText, result.voice || "es-CR-JuanNeural");
+                } catch (eTts) {}
+              }
+
+              // 1. Envío prioritario como SOUND STICKER NATIVO CON BOCINA 🔊 (audio incrustado en el sticker)
+              if (result.audioBuffer && result.audioBuffer.length > 0) {
+                try {
+                  addLog(`🔊 Enviando Sound Sticker nativo (con bocina) para ${pushName}...`);
+                  const sentNative = await sendSoundSticker(sock, remoteJid, result.stickerBuffer, result.audioBuffer, msg);
+                  if (sentNative?.key?.id) {
+                    markSentByBot(sentNative.key.id, "bot_command");
+                    addLog(`🔊 Sound Sticker con bocina enviado exitosamente a ${pushName}`);
+                    continue;
+                  }
+                } catch (eNative) {
+                  addLog(`⚠️ Falló Sound Sticker nativo, usando envío estándar: ${eNative.message}`);
+                }
+              }
+
+              // 2. Si no tiene audio o falló el envío con bocina, enviar sticker normal
               const sent = await sock.sendMessage(remoteJid, { sticker: result.stickerBuffer, isAnimated: isAnimStk }, { quoted: msg });
               if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
               addLog(`✨ Sticker ${isAnimStk ? "animado de video" : "estático"} entregado a ${pushName}`);
-
-              // Si el sticker incluye audio (video con audio o comando -sa), enviar la nota de voz PTT sincronizada
-              if (result.audioBuffer || result.ttsText) {
-                try {
-                  let oggBuf = result.audioBuffer;
-                  if (!oggBuf && result.ttsText) {
-                    oggBuf = await synthesizeVoiceNoteOgg(result.ttsText, result.voice || "es-CR-JuanNeural");
-                  }
-                  if (oggBuf && oggBuf.length > 0) {
-                    await sock.sendPresenceUpdate("recording", remoteJid);
-                    const sentAudio = await sock.sendMessage(
-                      remoteJid,
-                      { audio: oggBuf, mimetype: "audio/ogg; codecs=opus", ptt: true },
-                      { quoted: msg }
-                    );
-                    if (sentAudio?.key?.id) markSentByBot(sentAudio.key.id, "bot_command");
-                    addLog(`🔊 Audio de sticker entregado a ${pushName}`);
-                  }
-                } catch (eAud) {
-                  logger.warn({ err: eAud }, "Error enviando audio de sticker");
-                }
-              }
               continue;
             }
 
