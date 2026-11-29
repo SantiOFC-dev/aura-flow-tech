@@ -97,7 +97,7 @@ async function downloadDirectFile(url, defaultExt = "mp4", filenamePrefix = "med
   } else if (finalExt === "mp4") {
     mime = "video/mp4";
   } else if (finalExt === "mp3") {
-    mime = "audio/mp4";
+    mime = "audio/mpeg";
   }
 
   const rand = Math.random().toString(36).substring(7);
@@ -284,7 +284,7 @@ async function downloadMedia(rawUrl, mode = "auto") {
     return {
       type: "audio",
       title: "🎵 Pista de audio descargada",
-      mimetype: "audio/mp4",
+      mimetype: direct.mimetype || "audio/mpeg",
       ...direct,
     };
   }
@@ -299,7 +299,7 @@ async function downloadMedia(rawUrl, mode = "auto") {
           return {
             type: "audio",
             title: `🎵 ${tt.title || "TikTok Audio"} (${tt.author || ""})`,
-            mimetype: "audio/mp4",
+            mimetype: "audio/mpeg",
             ...direct,
           };
         }
@@ -358,7 +358,7 @@ async function downloadMedia(rawUrl, mode = "auto") {
     return {
       type: isAudioMode ? "audio" : "video",
       title: isAudioMode ? "🎵 Pista de Audio de YouTube" : "🎬 Video de YouTube HD (720p H.264)",
-      mimetype: isAudioMode ? "audio/mp4" : "video/mp4",
+      mimetype: isAudioMode ? "audio/mpeg" : "video/mp4",
       ...ytRes,
     };
   }
@@ -370,7 +370,7 @@ async function downloadMedia(rawUrl, mode = "auto") {
     return {
       type: isAudioMode ? "audio" : "video",
       title: isAudioMode ? "🎵 Pista de Audio Extraída" : "🎬 Video Descargado HD",
-      mimetype: isAudioMode ? "audio/mp4" : "video/mp4",
+      mimetype: isAudioMode ? "audio/mpeg" : "video/mp4",
       ...ytRes,
     };
   } catch (errYt) {

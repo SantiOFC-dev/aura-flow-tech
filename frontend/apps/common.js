@@ -66,5 +66,18 @@ const AF = (() => {
     return email;
   }
 
+  // Protección de código fuente e inspección para subdominios
+  document.addEventListener("contextmenu", e => {
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    e.preventDefault();
+  });
+  document.addEventListener("keydown", e => {
+    const isMac = navigator.platform.toUpperCase().indexOf("MAC") >= 0;
+    const ctrl = isMac ? e.metaKey : e.ctrlKey;
+    if (e.keyCode === 123 || e.key === "F12") { e.preventDefault(); e.stopPropagation(); }
+    if (ctrl && e.shiftKey && (e.key === "I" || e.key === "J" || e.key === "C" || e.key === "i" || e.key === "j" || e.key === "c")) { e.preventDefault(); e.stopPropagation(); }
+    if (ctrl && (e.key === "U" || e.key === "u" || e.key === "S" || e.key === "s")) { e.preventDefault(); e.stopPropagation(); }
+  });
+
   return { esc, $, money, api, toast, shell, me, getToken, setToken, clearToken, loginUrl, DOMAIN };
 })();

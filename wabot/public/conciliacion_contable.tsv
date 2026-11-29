@@ -1,0 +1,11 @@
+Fecha	Proveedor	ID Fiscal	N° Factura / Referencia	Categoría	Moneda	Subtotal	Impuestos	Total	Estado / Alerta
+2026-11-28	CONTABO GmbH (PayPal)	DE243553310	338719701V9682806	Software y Suscripciones	USD	6.60	0.00	6.60	Pagado / Válido
+2026-11-28	Apple Services LATAM LLC	N/A	Doc: 734226134260	Software y Suscripciones	USD	5.71	0.00	5.71	Pagado / Válido
+2026-11-28	SPACESHIP.COM (BAC Visa)	N/A	Ref: 633223526106	Software y Suscripciones	USD	6.85	0.00	6.85	Pagado / Válido
+2026-11-26	Apple Services LATAM LLC	N/A	Doc: 772224726499	Software y Suscripciones	USD	0.60	0.00	0.60	Pagado / Válido
+2026-11-28	Uber Portier B.V.	N/A	Recibo Viaje 17:46	Viáticos, Transporte y Combustible	CRC	280.00	0.00	0.00	Cancelado (Desc. -280.00)
+2026-11-28	Adrian Padilla Muñoz	N/A	SINPE: 2026112816183221689712954	Servicios Profesionales / Honorarios	CRC	10000.00	0.00	10000.00	Transferencia Aplicada
+2026-11-28	Dayana Salazar Calvo	N/A	SINPE: 2026112816183221689243086	Otros Gastos Operativos	CRC	1000.00	0.00	1000.00	Transferencia Aplicada
+2026-11-28	Adrian Padilla Muñoz	N/A	SINPE: 2026112816183221688829499	Servicios Profesionales / Honorarios	CRC	10000.00	0.00	10000.00	Transferencia Aplicada
+2026-11-29	Jose Santiago Delgado Leiva	01-1954-0877	SINPE: 2026112910283002827572170	Transferencia Entre Cuentas (BAC -> BP)	CRC	10000.00	0.00	10000.00	Movimiento Interno
+2026-11-29	Remitente Tel: 70268772	N/A	SINPE: 2026112916183221690281782	Ingreso Operativo / Cobro Cliente	CRC	10000.00	0.00	10000.00	Transferencia Recibida (Abono)

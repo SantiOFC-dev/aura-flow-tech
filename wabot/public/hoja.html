@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Conciliación Contable y Facturas | AuraFlow Tech</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --text-muted: #9ca3af;
+      --navy: #191d66;
+      --accent: #35aad5;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+    }
+    .header {
+      max-width: 1400px;
+      margin: 0 auto 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .title h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      background: rgba(53, 170, 213, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(53, 170, 213, 0.3);
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.2s;
+      border: none;
+    }
+    .btn-sheets {
+      background: #0F9D58;
+      color: #fff;
+    }
+    .btn-sheets:hover { background: #0c8047; }
+    .btn-excel {
+      background: #217346;
+      color: #fff;
+    }
+    .btn-excel:hover { background: #1a5c37; }
+    .btn-csv {
+      background: #374151;
+      color: #fff;
+    }
+    .btn-csv:hover { background: #4b5563; }
+    .table-container {
+      max-width: 1400px;
+      margin: 0 auto;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 0.875rem;
+    }
+    th {
+      background: #191d66;
+      color: #fff;
+      padding: 12px 16px;
+      font-weight: 600;
+      white-space: nowrap;
+      border-bottom: 2px solid #2e389e;
+    }
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .status-pill {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .status-green { background: rgba(16, 185, 129, 0.15); color: var(--green); }
+    .status-amber { background: rgba(245, 158, 11, 0.15); color: var(--amber); }
+    .status-cyan { background: rgba(53, 170, 213, 0.15); color: var(--accent); }
+    .cards-grid {
+      max-width: 1400px;
+      margin: 24px auto 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .card-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .card-val {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">
+      <h1>📊 Conciliación Contable de Gastos y Facturas</h1>
+      <span class="badge">Auditoría en Vivo • IMAP Sync</span>
+    </div>
+    <div class="actions">
+      <button onclick="copiarTodoParaSheets()" class="btn btn-sheets" style="font-size: 0.95rem; padding: 12px 18px;">
+        📋 Copiar Todo para Google Sheets (Pegar con Ctrl+V)
+      </button>
+      <a href="/conciliacion_contable.xlsx" download class="btn btn-excel">
+        📗 Descargar Excel (.xlsx)
+      </a>
+      <a href="/conciliacion_contable.csv" download class="btn btn-csv">
+        📄 Descargar CSV
+      </a>
+    </div>
+  </div>
+
+  <div class="table-container">
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Proveedor</th>
+          <th>ID Fiscal</th>
+          <th>N° Factura / Referencia</th>
+          <th>Categoría</th>
+          <th>Moneda</th>
+          <th style="text-align: right;">Subtotal</th>
+          <th style="text-align: right;">Impuestos</th>
+          <th style="text-align: right;">Total</th>
+          <th>Estado / Alerta</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>2026-11-28</td>
+          <td><strong>CONTABO GmbH</strong> (PayPal)</td>
+          <td>DE243553310</td>
+          <td class="font-mono">338719701V9682806</td>
+          <td>Software y Suscripciones</td>
+          <td>USD</td>
+          <td class="font-mono" style="text-align: right;">6.60</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>6.60</strong></td>
+          <td><span class="status-pill status-green">Pagado / Válido</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-28</td>
+          <td><strong>Apple Services LATAM LLC</strong></td>
+          <td>N/A</td>
+          <td class="font-mono">Doc: 734226134260</td>
+          <td>Software y Suscripciones</td>
+          <td>USD</td>
+          <td class="font-mono" style="text-align: right;">5.71</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>5.71</strong></td>
+          <td><span class="status-pill status-green">Pagado / Válido</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-28</td>
+          <td><strong>SPACESHIP.COM</strong> (BAC Visa)</td>
+          <td>N/A</td>
+          <td class="font-mono">Ref: 633223526106</td>
+          <td>Software y Suscripciones</td>
+          <td>USD</td>
+          <td class="font-mono" style="text-align: right;">6.85</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>6.85</strong></td>
+          <td><span class="status-pill status-green">Pagado / Válido</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-26</td>
+          <td><strong>Apple Services LATAM LLC</strong></td>
+          <td>N/A</td>
+          <td class="font-mono">Doc: 772224726499</td>
+          <td>Software y Suscripciones</td>
+          <td>USD</td>
+          <td class="font-mono" style="text-align: right;">0.60</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>0.60</strong></td>
+          <td><span class="status-pill status-green">Pagado / Válido</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-28</td>
+          <td><strong>Uber Portier B.V.</strong></td>
+          <td>N/A</td>
+          <td class="font-mono">Recibo Viaje 17:46</td>
+          <td>Viáticos, Transporte y Combustible</td>
+          <td>CRC</td>
+          <td class="font-mono" style="text-align: right;">280.00</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>0.00</strong></td>
+          <td><span class="status-pill status-amber">Cancelado (Desc. -280.00)</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-28</td>
+          <td><strong>Adrian Padilla Muñoz</strong></td>
+          <td>N/A</td>
+          <td class="font-mono">SINPE: 2026112816183221689712954</td>
+          <td>Servicios Profesionales / Honorarios</td>
+          <td>CRC</td>
+          <td class="font-mono" style="text-align: right;">10,000.00</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>10,000.00</strong></td>
+          <td><span class="status-pill status-green">Transferencia Aplicada</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-28</td>
+          <td><strong>Dayana Salazar Calvo</strong></td>
+          <td>N/A</td>
+          <td class="font-mono">SINPE: 2026112816183221689243086</td>
+          <td>Otros Gastos Operativos</td>
+          <td>CRC</td>
+          <td class="font-mono" style="text-align: right;">1,000.00</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>1,000.00</strong></td>
+          <td><span class="status-pill status-green">Transferencia Aplicada</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-28</td>
+          <td><strong>Adrian Padilla Muñoz</strong></td>
+          <td>N/A</td>
+          <td class="font-mono">SINPE: 2026112816183221688829499</td>
+          <td>Servicios Profesionales / Honorarios</td>
+          <td>CRC</td>
+          <td class="font-mono" style="text-align: right;">10,000.00</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>10,000.00</strong></td>
+          <td><span class="status-pill status-green">Transferencia Aplicada</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-29</td>
+          <td><strong>Jose Santiago Delgado Leiva</strong></td>
+          <td>01-1954-0877</td>
+          <td class="font-mono">SINPE: 2026112910283002827572170</td>
+          <td>Transferencia Entre Cuentas (BAC → BP)</td>
+          <td>CRC</td>
+          <td class="font-mono" style="text-align: right;">10,000.00</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>10,000.00</strong></td>
+          <td><span class="status-pill status-cyan">Movimiento Interno</span></td>
+        </tr>
+        <tr>
+          <td>2026-11-29</td>
+          <td><strong>Remitente Tel: 70268772</strong></td>
+          <td>N/A</td>
+          <td class="font-mono">SINPE: 2026112916183221690281782</td>
+          <td>Ingreso Operativo / Cobro Cliente</td>
+          <td>CRC</td>
+          <td class="font-mono" style="text-align: right;">10,000.00</td>
+          <td class="font-mono" style="text-align: right;">0.00</td>
+          <td class="font-mono" style="text-align: right;"><strong>10,000.00</strong></td>
+          <td><span class="status-pill status-cyan">Abono Recibido</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="cards-grid">
+    <div class="card">
+      <div class="card-label">Total Egresos Software / Servidores</div>
+      <div class="card-val" style="color: var(--accent);">$19.76 USD</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Total Egresos Pagados a Terceros</div>
+      <div class="card-val" style="color: var(--green);">₡21,000.00 CRC</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Ingresos / Cobros Recibidos</div>
+      <div class="card-val" style="color: #60a5fa;">₡10,000.00 CRC</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Alerta Próximo Vencimiento</div>
+      <div class="card-val" style="color: var(--amber); font-size: 1.1rem; margin-top: 4px;">Zoom Pro: 09-Dic ($169.99)</div>
+    </div>
+  </div>
+
+  <script>
+    async function copiarTodoParaSheets() {
+      try {
+        const res = await fetch('/conciliacion_contable.tsv');
+        const text = await res.text();
+        await navigator.clipboard.writeText(text);
+        alert('✅ ¡Tabla copiada al portapapeles!\n\nAhora ve a Google Sheets (en la celda A1) y presiona Ctrl + V (o Pegar). Se acomodará en todas las columnas automáticamente.');
+      } catch (e) {
+        alert('Error copiando: ' + e.message);
+      }
+    }
+  </script>
+</body>
+</html>

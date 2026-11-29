@@ -1,0 +1,18 @@
+{
+  "name": "AuraFlow Bot Studio",
+  "short_name": "AuraFlow",
+  "description": "WhatsApp Chatbot Studio, IA Autónoma & CRM en Costa Rica",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/bot-avatar.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

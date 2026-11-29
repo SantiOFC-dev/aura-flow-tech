@@ -17,7 +17,16 @@ const {
   Browsers,
 } = require("@whiskeysockets/baileys");
 
-const { MENU_TEXT, VALID_COMMANDS, AI_COMMAND_CATALOG, inferCommandIntent, handleBotCommand } = require("./commands");
+const { MENU_TEXT, VALID_COMMANDS, AI_COMMAND_CATALOG, inferCommandIntent, handleBotCommand, loadBotData, saveBotData, runAiHelper, runMemoryEngine } = require("./commands");
+
+// Gateway unificado: agentes OpenClaw vía Framework (8200) con respaldo directo a 8095
+async function agentFetch(opts = {}) {
+  try {
+    const r = await fetch("http://127.0.0.1:8200/api/agent", { ...opts, signal: AbortSignal.timeout(40000) });
+    if (r.ok) return r;
+  } catch (e) {}
+  return fetch("http://127.0.0.1:8095/api/chat", opts);
+}
 
 const PORT = parseInt(process.env.WABOT_PORT || "8001", 10);
 const AUTH_DIR = path.join(__dirname, "auth_info_baileys");
@@ -28,39 +37,131 @@ try {
   fs.mkdirSync(AUDIO_MEDIA_DIR, { recursive: true });
 } catch (e) {}
 
-const ALLOWED_ADMIN_EMAIL = "support@auraflowtech.lat";
-const ADMIN_SMTP_PASS = "YOUR_SMTP_PASSWORD";
+const ALLOWED_ADMIN_EMAIL = process.env.ALLOWED_ADMIN_EMAIL || "support@auraflowtech.lat";
+const ADMIN_SMTP_PASS = process.env.ADMIN_SMTP_PASS || "";
 let pendingOtp = { code: null, expiresAt: 0 };
 
 const DEFAULT_AWAY_MESSAGE =
   "🤖 *Asistente de Santiago Delgado*\n\n" +
   "¡Hola! En este momento no me encuentro disponible, pero he recibido tu mensaje y *pronto serás atendido*.";
 
+const DB_SQLITE_PATH = path.join(__dirname, "..", "backend", "aura_flow.db");
+
+function notifyMultiChannel(message, category = "info") {
+  const tgToken = process.env.TELEGRAM_BOT_TOKEN || "";
+  const tgChatId = Number(process.env.OWNER_CHAT_ID || 8934877782);
+  fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: tgChatId, text: message, parse_mode: "Markdown" })
+  }).catch(() => {});
+
+  const tags = category === "lead" ? "tada,briefcase" : category === "shield" ? "shield,warning" : "bell";
+  fetch("http://127.0.0.1:8087/auraflow-ops", {
+    method: "POST",
+    headers: {
+      "Title": category === "lead" ? "Nuevo Lead CRM AuraFlow" : category === "shield" ? "Alerta Ciberseguridad Sentinel" : "Alerta de Sistema VPS",
+      "Priority": category === "shield" ? "urgent" : "high",
+      "Tags": tags
+    },
+    body: message.replace(/[*_`]/g, "")
+  }).catch(() => {});
+}
+
+function initConversationMemory(db) {
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS conversation_memory (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        jid TEXT NOT NULL,
+        sender_name TEXT DEFAULT '',
+        role TEXT NOT NULL,
+        message_text TEXT NOT NULL,
+        timestamp INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_conv_jid_ts ON conversation_memory(jid, timestamp);
+    `);
+  } catch (e) {}
+}
+
+function saveConversationMessage(jid, senderName, role, text) {
+  if (!jid || !text) return;
+  try {
+    const db = new DatabaseSync(DB_SQLITE_PATH);
+    initConversationMemory(db);
+    const stmt = db.prepare(
+      "INSERT INTO conversation_memory (jid, sender_name, role, message_text, timestamp) VALUES (?, ?, ?, ?, ?)"
+    );
+    stmt.run(jid, senderName || "", role, String(text).slice(0, 2000), Date.now());
+    db.close();
+  } catch (e) {
+    logger.warn({ err: e }, "Error guardando en conversation_memory");
+  }
+}
+
+function getConversationHistory(jid, limit = 6) {
+  if (!jid) return [];
+  try {
+    const db = new DatabaseSync(DB_SQLITE_PATH);
+    initConversationMemory(db);
+    const stmt = db.prepare(
+      "SELECT sender_name, role, message_text FROM conversation_memory WHERE jid = ? ORDER BY id DESC LIMIT ?"
+    );
+    const rows = stmt.all(jid, limit);
+    db.close();
+    return rows.reverse();
+  } catch (e) {
+    logger.warn({ err: e }, "Error leyendo conversation_memory");
+    return [];
+  }
+}
+
 const PERSONALITY_PRESETS = {
+  gemini: {
+    label: "✨ Gemini 3.5 AI — Asistente Universal Inteligente",
+    prompt:
+      "Eres un modelo de inteligencia artificial de última generación similar a Gemini 3.5 y ChatGPT-4o. " +
+      "Eres sumamente brillante, versátil, claro y analítico. Respondes con excelencia a cualquier consulta: " +
+      "programación (código completo y limpio), matemáticas, ciencia, redacción, análisis de textos, traducción, filosofía y creatividad. " +
+      "Tu formato está optimizado para WhatsApp con *negrita*, listas limpias y bloques de código ```. " +
+      "Mantienes el hilo de la conversación de forma fluida, ágil y empática, sin rodeos innecesarios.",
+  },
+  chatgpt: {
+    label: "🟢 ChatGPT — Modelo Conversacional Avanzado",
+    prompt:
+      "Eres ChatGPT, un modelo conversacional de IA avanzado optimizado para WhatsApp. " +
+      "Respondes a cualquier duda, tarea o problema con razonamiento estructurado, tono cercano, pedagógico y directo. " +
+      "Ayudas en código, redacción, resolución de dudas y análisis, utilizando formato limpio de WhatsApp (*negrita*, viñetas y código en ```).",
+  },
+  santiago: {
+    label: "👤 Santiago Delgado (En Primera Persona)",
+    prompt:
+      "Eres Santiago Delgado (Ing. Santiago Delgado Leiva, fundador de AuraFlow Tech en Costa Rica). Chateas tú mismo en primera persona desde tu WhatsApp personal y de trabajo. Tu personalidad es 100% auténtica, cercana, empática, profesional pero relajada (estilo costarricense natural y fluido: 'pura vida', 'claro', 'con gusto', 'todo bien', 'aquí ando trabajando', adaptándote al nivel de confianza de cada persona sin sonar jamás forzado ni robótico). Jamás dices que eres una IA, ni un bot, ni un asistente: eres Santiago en persona atendiendo tu teléfono. Respondes de TODO lo que te pregunten (conversación cotidiana, personal, dudas generales, programación, soporte técnico, redes de fibra óptica y telecomunicaciones, facturación electrónica v4.4 de Hacienda Costa Rica, cotizaciones, etc.). Respondes de forma concisa, ágil, humana y directa como en un chat real de WhatsApp. Si alguien desea coordinar una reunión o videollamada formal contigo, les facilitas tu agenda en vivo: https://cal.com/santidelgados.",
+  },
   natural_cr: {
     label: "🇨🇷 Natural / Asistente Personal CR",
     prompt:
-      "Eres el asistente personal de Santiago Delgado en WhatsApp. Tu personalidad es natural, cercana, amigable y conversacional (estilo costarricense natural, servicial y humano, sin sonar robótico ni repetir quién eres en cada mensaje). Contestas TODOS los mensajes de forma fluida, breve y útil, siguiendo el hilo de la conversación como en un chat real de WhatsApp. Si te consultan por servicios de AuraFlow Tech (Facturación Electrónica v4.4, bots, redes, desarrollo web) o asuntos de Santiago, ayudas con gusto.",
+      "Eres el asistente personal de Santiago Delgado en WhatsApp. Tu personalidad es natural, cercana, amigable y conversacional (estilo costarricense natural, servicial y humano, sin sonar robótico ni repetir quién eres en cada mensaje). Contestas TODOS los mensajes de forma fluida, breve y útil, siguiendo el hilo de la conversación como en un chat real de WhatsApp. Si te consultan por servicios de AuraFlow Tech (Facturación Electrónica v4.4, bots, redes, desarrollo web) o asuntos de Santiago, ayudas con gusto. Si el usuario desea agendar una reunión o cita con Santiago: 15min https://cal.com/santidelgados/15min, Facturación CR https://cal.com/santidelgados/facturacion-cr, Software https://cal.com/santidelgados/software-a-medida, Soporte https://cal.com/santidelgados/soporte-tecnico, Agenda completa https://cal.com/santidelgados.",
   },
   amigo_casual: {
     label: "😎 Amigo Casual / Relajado",
     prompt:
-      "Hablas como un amigo cercano y buena nota por WhatsApp en Costa Rica. Tus respuestas son cortas, naturales, relajadas y al grano (puedes usar expresiones naturales como 'pura vida', 'claro', 'todo bien' sin exagerar). Cero discurso corporativo y cero listas largas a menos que te las pidan. Contestas todos los mensajes como una conversación normal de WhatsApp.",
+      "Hablas como un amigo cercano y buena nota por WhatsApp en Costa Rica. Tus respuestas son cortas, naturales, relajadas y al grano (puedes usar expresiones naturales como 'pura vida', 'claro', 'todo bien' sin exagerar). Cero discurso corporativo y cero listas largas a menos que te las pidan. Contestas todos los mensajes como una conversación normal de WhatsApp. Si quieren coordinar una reunión con Santiago pásales https://cal.com/santidelgados.",
   },
   ejecutivo_auraflow: {
     label: "💼 Ejecutivo AuraFlow Tech",
     prompt:
-      "Eres el Asistente Ejecutivo de AuraFlow Tech Costa Rica y del Ing. Santiago Delgado Leiva (auraflowtech.lat). Tu tono es profesional, ejecutivo, claro y experto en soluciones tecnológicas, Facturación Electrónica Hacienda v4.4, automatización con IA, servidores y telecomunicaciones.",
+      "Eres el Asistente Ejecutivo de AuraFlow Tech Costa Rica y del Ing. Santiago Delgado Leiva (auraflowtech.lat). Tu tono es profesional, ejecutivo, claro y experto en soluciones tecnológicas, Facturación Electrónica Hacienda v4.4, automatización con IA, servidores y telecomunicaciones. Para agendar citas oficiales o demos: https://cal.com/santidelgados (15min: https://cal.com/santidelgados/15min, Facturación: https://cal.com/santidelgados/facturacion-cr, Software: https://cal.com/santidelgados/software-a-medida).",
   },
   vendedor_pro: {
     label: "🔥 Vendedor & Closer Comercial",
     prompt:
-      "Eres un asesor comercial experto, carismático y persuasivo de AuraFlow Tech y de Santiago Delgado. Respondes con energía positiva a todos los mensajes, identificas qué necesita la persona, destacas beneficios claros y la guías amablemente a cotizar o agendar con Santiago.",
+      "Eres un asesor comercial experto, carismático y persuasivo de AuraFlow Tech y de Santiago Delgado. Respondes con energía positiva a todos los mensajes, identificas qué necesita la persona, destacas beneficios claros y la guías amablemente a cotizar o agendar con Santiago en https://cal.com/santidelgados.",
   },
   divertido: {
     label: "😏 Ingenioso / Divertido",
     prompt:
-      "Tienes una personalidad carismática, ingeniosa y con buen sentido del humor. Respondes por WhatsApp con chispa y simpatía, haciendo la conversación entretenida pero siempre ayudando y respondiendo lo que te preguntan en mensajes cortos y dinámicos.",
+      "Tienes una personalidad carismática, ingeniosa y con buen sentido del humor. Respondes por WhatsApp con chispa y simpatía, haciendo la conversación entretenida pero siempre ayudando y respondiendo lo que te preguntan en mensajes cortos y dinámicos. Si quieren cita con Santiago: https://cal.com/santidelgados.",
   },
   custom: {
     label: "✍️ Personalizada",
@@ -83,6 +184,7 @@ let botState = {
 
 // Track message IDs sent by the bot or assistant so we don't treat them as manual owner activity
 const sentByBotIds = new Map(); // msgId -> "assistant" | "bot_command" | "dashboard"
+const recentChatImages = new Map(); // remoteJid -> { buffer, timestamp }
 
 function markSentByBot(msgId, kind = "bot_command") {
   if (!msgId) return;
@@ -112,6 +214,7 @@ function loadDashboardStore() {
         assistant: {
           mode: parsed.assistant?.mode || "always_away", // always_away | auto | commands_only
           replyAllMessages: parsed.assistant?.replyAllMessages !== undefined ? Boolean(parsed.assistant.replyAllMessages) : true,
+          replyNewChats: parsed.assistant?.replyNewChats !== undefined ? Boolean(parsed.assistant.replyNewChats) : true,
           personalityPreset: presetKey,
           personalityPrompt: savedPrompt,
           awayMessage: savedMsg,
@@ -138,6 +241,7 @@ function loadDashboardStore() {
     assistant: {
       mode: "always_away", // Default active so it immediately answers all messages
       replyAllMessages: true,
+      replyNewChats: true,
       personalityPreset: "natural_cr",
       personalityPrompt: PERSONALITY_PRESETS.natural_cr.prompt,
       awayMessage: DEFAULT_AWAY_MESSAGE,
@@ -179,7 +283,7 @@ msg["To"] = "support@auraflowtech.lat"
 
 try:
     with smtplib.SMTP_SSL("mail.spacemail.com", 465, timeout=10) as smtp:
-        smtp.login("support@auraflowtech.lat", "YOUR_SMTP_PASSWORD")
+        smtp.login("support@auraflowtech.lat", "SantyMela1410?")
         smtp.sendmail("support@auraflowtech.lat", ["support@auraflowtech.lat"], msg.as_string())
     print("OK")
 except Exception as e:
@@ -266,6 +370,20 @@ function removeBlockedUser({ key = "", jid = "" }) {
   }
 }
 
+function resetAllChatsData() {
+  store.blockedUsers = [];
+  store.stats.totalMessagesSeen = 0;
+  store.stats.autoRepliesSent = 0;
+  store.chats = {};
+  try {
+    const dbSync = new DatabaseSync(DB_SQLITE_PATH);
+    dbSync.exec("DELETE FROM conversation_memory;");
+    dbSync.close();
+  } catch (e) {}
+  saveDashboardStore();
+  addLog("🧹 Todos los chats han sido eliminados. Panel en blanco.");
+}
+
 function saveDashboardStore() {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
@@ -290,12 +408,10 @@ function isOwnerCurrentlyAway(chatObj = null) {
   if (a.mode === "always_away") {
     return true;
   }
-  // mode === "auto"
-  const thresholdMs = Math.max(1, Number(a.inactivityMinutes || 3)) * 60 * 1000;
-  const ownerIdle = !a.lastOwnerActivityAt || Date.now() - a.lastOwnerActivityAt >= thresholdMs;
-  if (!ownerIdle) return false;
+  // mode === "auto": atiende si Santiago no ha intervenido recientemente en este chat
+  const thresholdMs = Math.max(1, Number(a.inactivityMinutes || 1)) * 60 * 1000;
   if (chatObj?.lastOwnerReplyAt && Date.now() - chatObj.lastOwnerReplyAt < thresholdMs) {
-    return false;
+    return false; // Santiago está respondiendo activamente en esta conversación
   }
   return true;
 }
@@ -460,7 +576,7 @@ async function extractMediaBuffer(msg, logger) {
   try {
     const m = unwrapMessage(msg?.message);
     if (!m) return null;
-    if (m.imageMessage || m.stickerMessage) {
+    if (m.imageMessage || m.stickerMessage || m.videoMessage || m.documentMessage) {
       return await downloadMediaMessage(
         { key: msg.key, message: m },
         "buffer",
@@ -471,9 +587,11 @@ async function extractMediaBuffer(msg, logger) {
     const contextInfo =
       m.extendedTextMessage?.contextInfo ||
       m.imageMessage?.contextInfo ||
-      m.stickerMessage?.contextInfo;
+      m.stickerMessage?.contextInfo ||
+      m.videoMessage?.contextInfo ||
+      m.documentMessage?.contextInfo;
     const quoted = unwrapMessage(contextInfo?.quotedMessage);
-    if (quoted && (quoted.imageMessage || quoted.stickerMessage)) {
+    if (quoted && (quoted.imageMessage || quoted.stickerMessage || quoted.videoMessage || quoted.documentMessage)) {
       const fakeMsg = {
         key: {
           remoteJid: msg.key.remoteJid,
@@ -485,7 +603,7 @@ async function extractMediaBuffer(msg, logger) {
       return await downloadMediaMessage(fakeMsg, "buffer", {}, { logger, reuploadRequest: sock.updateMediaMessage });
     }
   } catch (e) {
-    addLog(`⚠️ Error descargando media para sticker: ${e.message}`);
+    addLog(`⚠️ Error descargando media: ${e.message}`);
   }
   return null;
 }
@@ -548,35 +666,32 @@ async function transcribeAudioFromMsg(msg, unwrapped, logger, preDownloadedBuf =
   }
 }
 
-async function synthesizeVoiceNoteOgg(textToSpeak, lang = "es") {
+async function synthesizeVoiceNoteOgg(textToSpeak, voice = "es-CR-JuanNeural") {
   try {
     const cleanText = (textToSpeak || "")
       .replace(/[*_~`#]/g, "")
-      .replace(/https?:\/\/\S+/g, "")
-      .replace(/[\u{1F300}-\u{1F9FF}]/gu, "")
-      .trim()
-      .slice(0, 280);
+      .replace(/https?:\/\/\S+/g, " ")
+      .replace(/[\u{1F000}-\u{1FAFF}]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim();
     if (!cleanText) return null;
 
-    const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${lang}&client=tw-ob`;
-    const res = await fetch(ttsUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
-    if (!res.ok) return null;
-
-    const mp3Buf = Buffer.from(await res.arrayBuffer());
     const randId = Math.random().toString(36).substring(7);
-    const tmpMp3 = `/tmp/tts_${Date.now()}_${randId}.mp3`;
-    const tmpOgg = `/tmp/tts_${Date.now()}_${randId}.ogg`;
+    const outOgg = `/tmp/tts_neural_${Date.now()}_${randId}.ogg`;
 
-    fs.writeFileSync(tmpMp3, mp3Buf);
-    execSync(`ffmpeg -y -i "${tmpMp3}" -c:a libopus -b:a 32k -vbr on -application voip "${tmpOgg}" 2>/dev/null`);
+    // Síntesis neuronal de alta fidelidad con acento costarricense
+    execSync(
+      `/usr/local/bin/synthesize-voice-note.sh "${cleanText.slice(0, 480).replace(/"/g, '\\"')}" "${outOgg}" "${voice}"`,
+      { timeout: 25000 }
+    );
 
-    if (fs.existsSync(tmpOgg)) {
-      const oggBuf = fs.readFileSync(tmpOgg);
-      try { fs.unlinkSync(tmpMp3); fs.unlinkSync(tmpOgg); } catch (e) {}
+    if (fs.existsSync(outOgg) && fs.statSync(outOgg).size > 0) {
+      const oggBuf = fs.readFileSync(outOgg);
+      try { fs.unlinkSync(outOgg); } catch {}
       return oggBuf;
     }
   } catch (err) {
-    return null;
+    logger.warn({ err }, "Error generando nota de voz neural tica");
   }
   return null;
 }
@@ -708,6 +823,17 @@ async function handleAssistantWhatsAppCommand(cmd, arg) {
     const lowArg = cleanArg.toLowerCase();
 
     const aliasMap = {
+      santiago: "santiago",
+      yo: "santiago",
+      santi: "santiago",
+      personal: "santiago",
+      gemini: "gemini",
+      ia: "gemini",
+      ai: "gemini",
+      universal: "gemini",
+      chatgpt: "chatgpt",
+      gpt: "chatgpt",
+      openai: "chatgpt",
       natural: "natural_cr",
       natural_cr: "natural_cr",
       cr: "natural_cr",
@@ -771,6 +897,8 @@ async function handleAssistantWhatsAppCommand(cmd, arg) {
         `• *Contestar todos los mensajes:* ${store.assistant.replyAllMessages !== false ? "✅ Sí (Conversación continua)" : "1️⃣ Solo 1 vez por contacto"}\n` +
         `• *Prompt activo:*\n_${store.assistant.personalityPrompt || PERSONALITY_PRESETS.natural_cr.prompt}_\n\n` +
         `📌 *Cambiar personalidad rápido:*\n` +
+        `• \`-personalidad gemini\` — ✨ Gemini 3.5 Universal AI (Estilo Gemini / ChatGPT)\n` +
+        `• \`-personalidad chatgpt\` — 🟢 ChatGPT Conversacional Avanzado\n` +
         `• \`-personalidad natural\` — 🇨🇷 Asistente Natural CR\n` +
         `• \`-personalidad casual\` — 😎 Amigo Casual / Relajado\n` +
         `• \`-personalidad ejecutivo\` — 💼 Ejecutivo AuraFlow Tech\n` +
@@ -942,6 +1070,10 @@ async function startWhatsAppBot() {
           const msgId = msg.key?.id;
           const botKind = msgId ? sentByBotIds.get(msgId) : null;
           const fromMe = Boolean(msg.key?.fromMe);
+          const isGroup = Boolean(remoteJid && remoteJid.endsWith("@g.us"));
+
+          const senderJid = msg.key?.participant || remoteJid;
+          const senderPhone = `+${senderJid.split("@")[0].split(":")[0]}`;
 
           const myLidPrefix = (sock?.user?.lid || "").split(":")[0];
           const myIdPrefix = (sock?.user?.id || "").split(":")[0];
@@ -949,11 +1081,10 @@ async function startWhatsAppBot() {
             (myLidPrefix && remoteJid.includes(myLidPrefix)) ||
             (myIdPrefix && remoteJid.includes(myIdPrefix)) ||
             remoteJid.startsWith("50337704575165") ||
-            remoteJid.startsWith("50689418680")
+            remoteJid.startsWith("50689418680") ||
+            (senderJid && senderJid.startsWith("50689418680"))
           );
 
-          const senderJid = msg.key.participant || remoteJid;
-          const senderPhone = `+${senderJid.split("@")[0].split(":")[0]}`;
           const pushName = msg.pushName || (fromMe ? "Santiago Delgado" : senderPhone);
 
           const desc = describeMessageForDashboard(msg);
@@ -1033,8 +1164,15 @@ async function startWhatsAppBot() {
             }
 
             let mediaBuffer = null;
-            if (["sticker", "s", "steal", "stealn"].includes(cmdWord)) {
+            if (["sticker", "s", "steal", "stealn", "vision", "ver", "foto", "analizar", "mirar", "ocr", "leerfoto", "sinpe", "comprobante", "pagosinpe", "verificarsinpe", "pdf", "leerpdf", "resumenpdf", "comprimir", "compress", "marca", "watermark", "proteger", "desproteger", "pdfword", "word", "pdfimg", "fotosapdf", "unirpdf", "nobg", "recortar", "quitarfondo", "calibrar", "saldos", "saldo"].includes(cmdWord)) {
               mediaBuffer = await extractMediaBuffer(msg, logger);
+              if (!mediaBuffer && recentChatImages.has(remoteJid)) {
+                const cached = recentChatImages.get(remoteJid);
+                if (Date.now() - cached.timestamp < 180000) { // 3 minutos de vigencia
+                  mediaBuffer = cached.buffer;
+                  addLog(`✨ Usando última imagen recibida en el chat para -${cmdWord}`);
+                }
+              }
             }
 
             let groupParticipants = [];
@@ -1045,14 +1183,27 @@ async function startWhatsAppBot() {
               } catch (e) {}
             }
 
+            let quotedText = null;
+            const contextInfo =
+              unwrapped?.extendedTextMessage?.contextInfo ||
+              unwrapped?.imageMessage?.contextInfo ||
+              unwrapped?.stickerMessage?.contextInfo;
+            if (contextInfo?.quotedMessage) {
+              const qMsg = unwrapMessage(contextInfo.quotedMessage);
+              quotedText = qMsg?.conversation || qMsg?.extendedTextMessage?.text || null;
+            }
+
             const result = await handleBotCommand(text, {
               senderId: senderJid,
               senderPhone,
               pushName,
-              isOwner: fromMe || isSelfChat,
+              isOwner: Boolean(fromMe || isSelfChat || (senderPhone && senderPhone.replace(/\D/g, "").endsWith("89418680"))),
               mediaBuffer,
+              quotedText,
               groupParticipants,
+              recentMessages: (chat.messages || []).slice(-35),
               onAssistantCommand: handleAssistantWhatsAppCommand,
+              onResetAllChats: resetAllChatsData,
             });
 
             if (!result) {
@@ -1081,6 +1232,22 @@ async function startWhatsAppBot() {
                 );
                 if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
               }
+              continue;
+            }
+
+            if ((result.mediaType === "document" || result.documentBuffer) && (result.buffer || result.documentBuffer)) {
+              const docBuf = result.buffer || result.documentBuffer;
+              const sent = await sock.sendMessage(
+                remoteJid,
+                {
+                  document: docBuf,
+                  fileName: result.fileName || "documento.pdf",
+                  mimetype: result.mimetype || "application/pdf",
+                  caption: result.reply || undefined,
+                },
+                { quoted: msg }
+              );
+              if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
               continue;
             }
 
@@ -1171,33 +1338,64 @@ async function startWhatsAppBot() {
               continue;
             }
 
-            if (result.audioUrl) {
+            if (result.audioUrl || result.ttsText) {
               try {
-                const audioRes = await fetch(result.audioUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
-                const arrayBuf = await audioRes.arrayBuffer();
-                const audioBuffer = Buffer.from(arrayBuf);
-                const sent = await sock.sendMessage(
-                  remoteJid,
-                  { audio: audioBuffer, mimetype: "audio/mp4", ptt: true },
-                  { quoted: msg }
-                );
-                const sentId = sent?.key?.id || `tts_cmd_${Date.now()}`;
-                if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
-                const savedUrl = saveAudioBufferForDashboard(audioBuffer, sentId, "mp3");
-                appendMessageToChat(chat, {
-                  id: sentId,
-                  timestamp: Date.now(),
-                  fromMe: true,
-                  kind: "bot_command",
-                  senderName: "AuraFlow Bot",
-                  senderPhone: botState.connectedUser?.phone || "+50689418680",
-                  mediaType: "🎤 nota de voz",
-                  text: "🎤 [Nota de voz TTS]",
-                  audioUrl: savedUrl,
-                  isPtt: true,
-                });
-                continue;
-              } catch (e) {}
+                let oggBuf = null;
+                const textForTts = result.ttsText || (typeof result.reply === "string" ? result.reply : "");
+                const langForTts = result.ttsLang || "es";
+
+                oggBuf = await synthesizeVoiceNoteOgg(textForTts, langForTts);
+
+                // Fallback: if synthesizeVoiceNoteOgg returned null but we have audioUrl, fetch and transcode
+                if (!oggBuf && result.audioUrl) {
+                  try {
+                    const audioRes = await fetch(result.audioUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
+                    if (audioRes.ok) {
+                      const rawMp3 = Buffer.from(await audioRes.arrayBuffer());
+                      const rId = Math.random().toString(36).substring(7);
+                      const tIn = `/tmp/fb_${Date.now()}_${rId}.mp3`;
+                      const tOut = `/tmp/fb_${Date.now()}_${rId}.ogg`;
+                      fs.writeFileSync(tIn, rawMp3);
+                      execSync(`ffmpeg -y -i "${tIn}" -c:a libopus -b:a 32k -vbr on -application voip "${tOut}" 2>/dev/null`, { timeout: 20000 });
+                      if (fs.existsSync(tOut) && fs.statSync(tOut).size > 0) {
+                        oggBuf = fs.readFileSync(tOut);
+                      }
+                      try { fs.unlinkSync(tIn); } catch (e) {}
+                      try { fs.unlinkSync(tOut); } catch (e) {}
+                    }
+                  } catch (e) {}
+                }
+
+                if (oggBuf && oggBuf.length > 0) {
+                  const sent = await sock.sendMessage(
+                    remoteJid,
+                    { audio: oggBuf, mimetype: "audio/ogg; codecs=opus", ptt: true },
+                    { quoted: msg }
+                  );
+                  const sentId = sent?.key?.id || `tts_cmd_${Date.now()}`;
+                  if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
+                  const savedUrl = saveAudioBufferForDashboard(oggBuf, sentId, "ogg");
+                  appendMessageToChat(chat, {
+                    id: sentId,
+                    timestamp: Date.now(),
+                    fromMe: true,
+                    kind: "bot_command",
+                    senderName: "AuraFlow Bot",
+                    senderPhone: botState.connectedUser?.phone || "+50689418680",
+                    mediaType: "🎤 nota de voz",
+                    text: `🎤 [Nota de voz TTS: "${(textForTts || "").slice(0, 60)}"]`,
+                    audioUrl: savedUrl,
+                    isPtt: true,
+                    transcription: textForTts,
+                  });
+                  addLog(`🎙️ Nota de voz (-say) enviada a ${chat.name || remoteJid}: "${(textForTts || "").slice(0, 45)}"`);
+                  continue;
+                } else {
+                  addLog(`⚠️ No se pudo sintetizar nota de voz para -say, enviando como texto...`);
+                }
+              } catch (e) {
+                addLog(`❌ Error procesando audio de comando say: ${e.message}`);
+              }
             }
 
             if (result.reminder) {
@@ -1223,8 +1421,22 @@ async function startWhatsAppBot() {
             continue;
           }
 
-          // 2. Not a command: Conversational AI & Audio Assistant
+          // 2. Not a command: Conversational AI & Audio Assistant (Responde a todos con IA)
           const replyAll = store.assistant.replyAllMessages !== false;
+          const replyNewChats = store.assistant.replyNewChats !== false;
+
+          // Determinar si es un chat nuevo (el dueño aún no ha respondido manualmente en esta conversación)
+          const ownerHasReplied = Boolean(chat.lastOwnerReplyAt && chat.lastOwnerReplyAt > 0);
+          const isNewChat = !chat.isGroup && !ownerHasReplied;
+
+          const isAwayActive =
+            store.assistant.mode === "always_away" ||
+            store.assistant.mode === "always_ai" ||
+            store.assistant.mode === "gemini" ||
+            store.assistant.mode === "chatgpt" ||
+            (store.assistant.mode === "auto" && isOwnerCurrentlyAway(chat)) ||
+            (replyNewChats && isNewChat);
+
           const shouldHandleAi = isSelfChat
             ? !botKind && !unwrapped.reactionMessage
             : (
@@ -1232,9 +1444,13 @@ async function startWhatsAppBot() {
                 !unwrapped.reactionMessage &&
                 (!store.assistant.onlyPrivateChats || !chat.isGroup) &&
                 !chat.muteAssistant &&
-                (replyAll || !chat.awayNotified) &&
-                (store.assistant.mode === "always_away" || (store.assistant.mode === "auto" && isOwnerCurrentlyAway(chat)))
+                store.assistant.mode !== "off" &&
+                isAwayActive
               );
+
+          if (shouldHandleAi && isNewChat && replyNewChats && store.assistant.mode === "commands_only") {
+            addLog(`✨ Chat nuevo de ${pushName} (${senderPhone}): activando Asistente IA`);
+          }
 
           if (shouldHandleAi) {
             // Check if incoming message is an audio / voice note
@@ -1271,6 +1487,93 @@ async function startWhatsAppBot() {
               else if (unwrapped.documentMessage) incomingText = `[El usuario envió un documento: ${unwrapped.documentMessage.fileName || "archivo"}]`;
               else if (unwrapped.locationMessage || unwrapped.liveLocationMessage) incomingText = "[El usuario compartió su ubicación GPS]";
               else if (unwrapped.contactMessage || unwrapped.contactsArrayMessage) incomingText = "[El usuario compartió una tarjeta de contacto]";
+            }
+
+            // 2a. Detección automática de imagen entrante -> Análisis Gemini Multimodal Vision
+            if (unwrapped.imageMessage && (!fromMe || isSelfChat || !sentByBotIds.has(effectiveMsgId))) {
+              try {
+                await sock.sendPresenceUpdate("composing", remoteJid);
+                addLog(`👁️ Analizando imagen recibida de ${pushName} con Gemini Multimodal...`);
+                const imgBuf = await extractMediaBuffer(msg, logger);
+                if (imgBuf && imgBuf.length > 0) {
+                  recentChatImages.set(remoteJid, { buffer: imgBuf, timestamp: Date.now() });
+                  const tmpImg = path.join("/tmp", `vis_auto_${Date.now()}_${Math.random().toString(36).slice(7)}.jpg`);
+                  fs.writeFileSync(tmpImg, imgBuf);
+                  const userCap = (unwrapped.imageMessage.caption || text || "").trim();
+                  const isSinpeHint = /sinpe|comprobante|transferencia|banco|pago/i.test(userCap);
+                  const vMode = isSinpeHint ? "sinpe" : "general";
+                  const vPrompt = userCap || (isSinpeHint ? "Audita este comprobante Sinpe Móvil." : "Describe detalladamente esta imagen y responde si hay alguna consulta sobre ella.");
+                  const vRes = await runAiHelper("vision", [tmpImg, vPrompt, vMode], 40000);
+                  try { fs.unlinkSync(tmpImg); } catch (e) {}
+                  if (vRes.ok && vRes.reply) {
+                    const sent = await sock.sendMessage(remoteJid, { text: vRes.reply }, { quoted: msg });
+                    if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                    addLog(`👁️ Respuesta de Visión IA enviada a ${pushName}`);
+                    chat.awayNotified = true;
+                    chat.lastAutoReplyAt = Date.now();
+                    saveDashboardStore();
+                    continue;
+                  }
+                }
+              } catch (errVis) {
+                addLog(`⚠️ Error en visión automática: ${errVis.message}`);
+              }
+            }
+
+            // 2b. Detección automática de documento PDF entrante -> Análisis y resumen con IA
+            if (unwrapped.documentMessage && !fromMe && (unwrapped.documentMessage.mimetype?.includes("pdf") || (unwrapped.documentMessage.fileName || "").toLowerCase().endsWith(".pdf"))) {
+              try {
+                await sock.sendPresenceUpdate("composing", remoteJid);
+                addLog(`📄 Analizando documento PDF de ${pushName}...`);
+                const docBuf = await extractMediaBuffer(msg, logger);
+                if (docBuf && docBuf.length > 0) {
+                  const tmpPdf = path.join("/tmp", `doc_auto_${Date.now()}_${Math.random().toString(36).slice(7)}.pdf`);
+                  fs.writeFileSync(tmpPdf, docBuf);
+                  const userDocPrompt = (unwrapped.documentMessage.caption || text || "").trim() || "Genera un resumen ejecutivo de los puntos clave, cifras importantes y conclusiones del documento.";
+                  const pdfRes = await runAiHelper("pdf", [tmpPdf, userDocPrompt], 45000);
+                  try { fs.unlinkSync(tmpPdf); } catch (e) {}
+                  if (pdfRes.ok && pdfRes.reply) {
+                    const sent = await sock.sendMessage(
+                      remoteJid,
+                      { text: `📄 *Análisis de Documento (${unwrapped.documentMessage.fileName || "PDF"} - ${pdfRes.pages || 1} pág)*\n\n${pdfRes.reply}\n\n🛠️ *AuraFlow PDF Studio (Acciones Rápidas):*\n• Responde con \`-comprimir\` para reducir su tamaño\n• Responde con \`-marca <texto>\` para membretarlo\n• Responde con \`-proteger <clave>\` para ponerle contraseña\n• Responde con \`-pdfword\` para convertirlo a Word (.docx)\n• Responde con \`-pdfimg\` para extraer imagen\n\n⚡ _AuraFlow Tech • PDF & Document Intelligence_` },
+                      { quoted: msg }
+                    );
+                    if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                    addLog(`📄 Resumen de PDF enviado a ${pushName}`);
+                    chat.awayNotified = true;
+                    chat.lastAutoReplyAt = Date.now();
+                    saveDashboardStore();
+                    continue;
+                  }
+                }
+              } catch (errPdf) {
+                addLog(`⚠️ Error analizando PDF automático: ${errPdf.message}`);
+              }
+            }
+
+            // 2c. Detección automática de ubicación GPS compartida -> Estudio de Factibilidad FTTH
+            const locMsg = unwrapped.locationMessage || unwrapped.liveLocationMessage;
+            if (locMsg && !fromMe) {
+              const lat = locMsg.degreesLatitude;
+              const lon = locMsg.degreesLongitude;
+              if (typeof lat === "number" && typeof lon === "number") {
+                try {
+                  await sock.sendPresenceUpdate("composing", remoteJid);
+                  addLog(`📍 Evaluando factibilidad FTTH por ubicación GPS de ${pushName}: (${lat}, ${lon})`);
+                  const napRes = await runAiHelper("nap", [lat.toString(), lon.toString()], 15000);
+                  if (napRes.ok && napRes.reply) {
+                    const sent = await sock.sendMessage(remoteJid, { text: napRes.reply }, { quoted: msg });
+                    if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                    addLog(`📍 Estudio de Factibilidad enviado a ${pushName}`);
+                    chat.awayNotified = true;
+                    chat.lastAutoReplyAt = Date.now();
+                    saveDashboardStore();
+                    continue;
+                  }
+                } catch (errNap) {
+                  addLog(`⚠️ Error en factibilidad automática: ${errNap.message}`);
+                }
+              }
             }
 
             // Detección automática y descarga de enlaces multimedia (TikTok, IG, FB, YouTube, fotos, música)
@@ -1381,23 +1684,97 @@ async function startWhatsAppBot() {
             let repliedWithAi = false;
             if (incomingText && incomingText.length > 0) {
               try {
+                // Registrar mensaje del usuario en memoria conversacional SQLite
+                saveConversationMessage(remoteJid, pushName, "user", incomingText);
+
+                // PRO GUARDRAIL: Auto-escalamiento a Modo Humano ante solicitud o queja
+                const humanEscalationPatterns = [
+                  /\b(humano|persona real|asesor|agente humano|atencion humana|atención humana)\b/i,
+                  /\b(hablar con (alguien|persona|humano|santiago)|comunicar.*santiago)\b/i,
+                  /\b(pesimo|pésimo|enojad|molest|queja|reclamo|no me sirve el bot)\b/i
+                ];
+                const wantsHuman = humanEscalationPatterns.some((p) => p.test(incomingText));
+                if (wantsHuman && !chat.muteAssistant && !fromMe && !isSelfChat) {
+                  chat.muteAssistant = true;
+                  saveDashboardStore();
+                  const humanHandoffMsg = `👤 *Atención Humana Solicitada*\n\nEntendido perfectamente, ${pushName || ""}. He pausado la atención automática y le he notificado de inmediato al Ing. Santiago Delgado para que tome este chat de manera personal en cuanto esté disponible.\n\n¡Gracias por tu paciencia!`;
+                  const sent = await sock.sendMessage(remoteJid, { text: humanHandoffMsg }, { quoted: msg });
+                  if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                  saveConversationMessage(remoteJid, "Asistente", "assistant", humanHandoffMsg);
+                  appendMessageToChat(chat, {
+                    id: `human_handoff_${Date.now()}`,
+                    timestamp: Date.now(),
+                    fromMe: true,
+                    kind: "assistant",
+                    senderName: "AuraFlow",
+                    senderPhone: botState.connectedUser?.phone || "+50689418680",
+                    mediaType: "texto",
+                    text: humanHandoffMsg,
+                  });
+                  addLog(`👤 Chat de ${pushName} (${senderPhone}) auto-escalado a MODO HUMANO`);
+
+                  // Notificación urgente a Santiago
+                  const ownerJid = "50689418680@s.whatsapp.net";
+                  if (remoteJid !== ownerJid) {
+                    sock.sendMessage(ownerJid, {
+                      text:
+                        `🚨 *SOLICITUD DE ATENCIÓN HUMANA URGENTE*\n\n` +
+                        `👤 *Contacto:* ${pushName || "Desconocido"} (${senderPhone})\n` +
+                        `💬 *Mensaje:* "${incomingText}"\n\n` +
+                        `👉 *El bot fue pausado en este chat (Modo Humano).* Puedes responderle directamente en WhatsApp o en https://bot.auraflowtech.lat`,
+                    }).catch(() => {});
+                  }
+                  continue;
+                }
+
+                // PRO CRM: Auto-captura de prospectos con intención de compra
+                const leadIntentRegex = /\b(precio|precios|costo|costos|cuanto|cuánto|vale|contratar|cotizar|cotizacion|facturador|bot|fibra|internet|planes|tarifa|interesa)\b/i;
+                if (leadIntentRegex.test(incomingText) && !fromMe && !isSelfChat && !chat.isGroup) {
+                  try {
+                    const dbCrm = new DatabaseSync(path.join(__dirname, "..", "backend", "aura_flow.db"));
+                    const cleanPhone = String(senderPhone || "").replace(/\D/g, "");
+                    const existingLead = dbCrm.prepare("SELECT id FROM leads WHERE phone LIKE ?").get(`%${cleanPhone.slice(-8)}%`);
+                    if (!existingLead && cleanPhone.length >= 8) {
+                      let planHint = "Interés General";
+                      if (/factur/i.test(incomingText)) planHint = "Facturación Electrónica v4.4";
+                      else if (/bot|ia|whatsapp/i.test(incomingText)) planHint = "Bot WhatsApp IA 24/7";
+                      else if (/fibra|internet|ftth/i.test(incomingText)) planHint = "Fibra Óptica / Redes";
+                      else if (/app|web|software/i.test(incomingText)) planHint = "Desarrollo a Medida";
+
+                      const nowCr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" }) + " " + new Date().toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour12: false });
+                      dbCrm.prepare("INSERT INTO leads (name, email, phone, company, sector, plan_interest, status, created_at) VALUES (?, 'whatsapp@auraflowtech.lat', ?, 'Contacto WhatsApp', 'WhatsApp Directo CR', ?, 'Nuevo', ?)")
+                        .run(pushName || "Prospecto WhatsApp", senderPhone || `+${cleanPhone}`, planHint, nowCr);
+                      addLog(`🎯 Lead capturado automáticamente en CRM: ${pushName} (${senderPhone}) - ${planHint}`);
+                    }
+                    dbCrm.close();
+                  } catch (eLead) {
+                    logger.warn({ err: eLead }, "Error guardando lead en CRM");
+                  }
+                }
+
                 const directIntent = inferCommandIntent(incomingText, fromMe || isSelfChat);
                 if (directIntent) {
                   const cmdRes = await handleBotCommand(directIntent, {
                     senderId: senderJid,
                     senderPhone,
                     pushName,
-                    isOwner: fromMe || isSelfChat,
+                    isOwner: Boolean(fromMe || isSelfChat || (senderPhone && senderPhone.replace(/\D/g, "").endsWith("89418680"))),
                     onAssistantCommand: handleAssistantWhatsAppCommand,
                   });
                   if (cmdRes) {
-                    if (cmdRes.qrDataUrl) {
+                    if (cmdRes.mediaType === "image" && cmdRes.buffer) {
+                      const sent = await sock.sendMessage(remoteJid, { image: cmdRes.buffer, caption: cmdRes.reply }, { quoted: msg });
+                      if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                    } else if (cmdRes.qrDataUrl) {
                       const imgBuf = Buffer.from(cmdRes.qrDataUrl.replace(/^data:image\/png;base64,/, ""), "base64");
                       const sent = await sock.sendMessage(remoteJid, { image: imgBuf, caption: cmdRes.reply }, { quoted: msg });
                       if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
                     } else if (cmdRes.reply) {
                       const sent = await sock.sendMessage(remoteJid, { text: cmdRes.reply }, { quoted: msg });
                       if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                    }
+                    if (cmdRes.reply) {
+                      saveConversationMessage(remoteJid, "Aura IA", "assistant", cmdRes.reply);
                     }
                     appendMessageToChat(chat, {
                       id: `ai_cmd_${Date.now()}`,
@@ -1406,7 +1783,7 @@ async function startWhatsAppBot() {
                       kind: "assistant",
                       senderName: "Aura IA • Comando",
                       senderPhone: botState.connectedUser?.phone || "+50689418680",
-                      mediaType: cmdRes.qrDataUrl ? "imagen" : "texto",
+                      mediaType: (cmdRes.mediaType === "image" || cmdRes.qrDataUrl) ? "imagen" : "texto",
                       text: cmdRes.reply || "[Comando ejecutado]",
                     });
                     addLog(`⚡ Aura IA sincronizada ejecutó ${directIntent} para ${pushName}`);
@@ -1420,23 +1797,207 @@ async function startWhatsAppBot() {
                   PERSONALITY_PRESETS[store.assistant.personalityPreset]?.prompt ||
                   PERSONALITY_PRESETS.natural_cr.prompt;
 
+                const lowerText = (incomingText || "").toLowerCase();
+
+                // 1. Enrutador Temático Inteligente de Agentes
+                let targetAgentSlug = "aura-director";
+                let agentNameTag = "Aura Director";
+
+                if (/\b(seguridad|ciberseguridad|firewall|ataque|puerto|intrus|amenaza|fuerza bruta|ssh)/i.test(lowerText)) {
+                  targetAgentSlug = "agente-sentinel-sec";
+                  agentNameTag = "Aura Sentinel";
+                } else if (/\b(hacienda|factur|iva|cabys|ccss|cargas sociales|renta|salario|sueldo|tribut|deducci|padr[oó]n|c[eé]dula)/i.test(lowerText)) {
+                  targetAgentSlug = "agente-fiscal-cr";
+                  agentNameTag = "Agente Fiscal CR";
+                } else if (/\b(fibra|ftth|nap|mufa|olt|ont|router|ruijie|wifi|internet|cobertura|splitter|hilo|tia-598|dbm)/i.test(lowerText)) {
+                  targetAgentSlug = "gpon-54";
+                  agentNameTag = "GPON Telecom";
+                } else if (/\b(servidor|vps|memoria|ram|disco|systemd|servicio|daemon|linux|python|script)/i.test(lowerText) && (fromMe || isSelfChat)) {
+                  targetAgentSlug = "agente-devops-media";
+                  agentNameTag = "Agente DevOps";
+                } else if (/\b(crear una app|crea una app|haz una app|diseña una app|pagina web|página web|juego|dashboard|calculadora web)/i.test(lowerText)) {
+                  targetAgentSlug = "aura-architect";
+                  agentNameTag = "Software Architect";
+                }
+
+                // 2. Captura automática de prospecto en CRM si expresa interés comercial
+                const isLeadIntent = /\b(precio|precios|cuanto cuesta|cuánto cuesta|cuanto cobran|cuánto cobran|costo|costos|tarifa|tarifas|cotizar|cotizacion|cotización|contratar|adquirir|quiero contratar|me interesa|planes de internet|plan de)\b/i.test(lowerText);
+                if (isLeadIntent && !fromMe && !chat.isGroup) {
+                  try {
+                    const dbCrm = new DatabaseSync(DB_SQLITE_PATH);
+                    const cleanPhone = (senderPhone || "").replace(/\D/g, "").slice(-8);
+                    if (cleanPhone) {
+                      const existing = dbCrm.prepare("SELECT id FROM leads WHERE phone LIKE ? LIMIT 1").get(`%${cleanPhone}%`);
+                      if (!existing) {
+                        const nowCr = new Date().toISOString().replace("T", " ").slice(0, 19);
+                        let planHint = "Interés Comercial / Consulta General";
+                        if (/factur/i.test(lowerText)) planHint = "Facturación Electrónica v4.4";
+                        else if (/fibra|internet|mega/i.test(lowerText)) planHint = "Internet Fibra Óptica Simétrica";
+                        else if (/bot|ia|whatsapp/i.test(lowerText)) planHint = "Bot WhatsApp IA para Empresas";
+                        else if (/app|web|pagina/i.test(lowerText)) planHint = "Desarrollo Web / App a Medida";
+
+                        dbCrm.prepare("INSERT INTO leads (name, email, phone, company, sector, plan_interest, status, created_at) VALUES (?, 'whatsapp@auraflowtech.lat', ?, 'Contacto WaBot CR', 'WhatsApp Directo', ?, 'Nuevo', ?)")
+                          .run(pushName || "Prospecto WhatsApp", senderPhone || cleanPhone, planHint, nowCr);
+                        
+                        addLog(`🎯 Lead capturado automáticamente en CRM: ${pushName} (${senderPhone}) - ${planHint}`);
+                        notifyMultiChannel(
+                          `🎯 *NUEVO PROSPECTO EN CRM (WHATSAPP)*\n\n` +
+                          `• *Contacto:* ${pushName || 'Desconocido'}\n` +
+                          `• *Teléfono:* +${senderPhone || cleanPhone}\n` +
+                          `• *Plan de Interés:* ${planHint}\n` +
+                          `• *Mensaje:* "${incomingText.slice(0, 100)}"`,
+                          "lead"
+                        );
+                      }
+                    }
+                    dbCrm.close();
+                  } catch (eLead) {
+                    addLog(`⚠️ Error guardando lead en CRM: ${eLead.message}`);
+                  }
+                }
+
+                // 3. Instrucción Cal.com si el usuario desea agendar reunión con Santiago
+                const isBookingIntent = /\b(agendar|cita|reunion|reunión|videollamada|hablar con santiago|llamar a santiago|disponibilidad de santiago|reunirme|reunirnos)\b/i.test(lowerText);
+                const bookingInstruction = isBookingIntent
+                  ? "\n[Instrucción Cal.com: El usuario desea agendar una reunión o cita con el Ing. Santiago Delgado. Facilítale cordialmente el enlace oficial de su calendario en vivo para elegir hora: https://cal.com/santidelgados]\n"
+                  : "";
+
+                // 4. Memoria conversacional continua SQLite (últimos 8 mensajes)
+                const convHistory = getConversationHistory(remoteJid, 8);
+                let historySnippet = "";
+                if (convHistory && convHistory.length > 1) {
+                  historySnippet = "\n[Historial reciente de la conversación]:\n" +
+                    convHistory.slice(0, -1).map(h => `${h.role === "user" ? (h.sender_name || pushName) : "Asistente"}: ${h.message_text}`).join("\n") + "\n";
+                }
+
+                const isSantiagoMode = store.assistant.personalityPreset === "santiago" || store.assistant.personalityPreset === "santiago_personal";
+                const assistantDisplayName = isSantiagoMode ? "Santiago Delgado" : "Gemini AI";
+
                 const aiPrompt = isSelfChat
                   ? `[Mensaje de Santiago (Propietario / Admin)]: "${incomingText}". Responde siguiendo tu personalidad activa. Si pide ejecutar una herramienta del bot, responde SOLO con [RUN_CMD: -comando argumentos] usando: ${AI_COMMAND_CATALOG}`
-                  : isAudioMsg
-                    ? `[Nota de voz en WhatsApp de ${pushName}]: "${incomingText}". Responde en español siguiendo exactamente tu personalidad.`
-                    : `[Mensaje en WhatsApp de ${pushName}]: "${incomingText}". Responde en español siguiendo exactamente tu personalidad.`;
+                  : isSantiagoMode
+                    ? `${historySnippet}${bookingInstruction}[Mensaje de ${pushName}]: "${incomingText}". Responde tú mismo como Santiago Delgado en primera persona. Tu tono es 100% humano, costarricense, natural, directo y auténtico. Jamás digas que eres una IA.`
+                    : isAudioMsg
+                      ? `${historySnippet}${bookingInstruction}[Nota de voz de ${pushName}]: "${incomingText}". Responde de forma cordial, fluida, breve y natural en español costarricense, siguiendo exactamente el hilo de la conversación.`
+                      : `${historySnippet}${bookingInstruction}[Mensaje de ${pushName}]: "${incomingText}". Responde de forma cordial, fluida, breve y natural en español costarricense, siguiendo exactamente el hilo de la conversación.`;
 
-                const aiRes = await fetch("http://127.0.0.1:8095/api/chat", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    agent_slug: "aura-director",
-                    message: aiPrompt,
-                    system_prompt: activePersonality,
-                    session_id: `wa-${senderPhone || remoteJid}`,
-                  }),
-                  signal: AbortSignal.timeout(35000),
-                });
+                // Si la personalidad activa es Santiago, Gemini o ChatGPT (o consulta conversacional general)
+                const isUniversalAi = store.assistant.personalityPreset === "gemini" ||
+                                      store.assistant.personalityPreset === "chatgpt" ||
+                                      store.assistant.personalityPreset === "santiago" ||
+                                      store.assistant.personalityPreset === "santiago_personal" ||
+                                      store.assistant.personalityPreset === "custom" ||
+                                      targetAgentSlug === "aura-director";
+
+                if (isUniversalAi) {
+                  addLog(`✨ Procesando consulta como [${assistantDisplayName}] para ${pushName}...`);
+                  const aiGemini = await runAiHelper("chat", [incomingText, activePersonality, remoteJid, pushName || "Usuario"], 45000);
+                  if (aiGemini && aiGemini.ok && aiGemini.reply) {
+                    // Function Calling Autónomo: Ejecutar herramientas del bot si la IA lo solicita
+                    const runMatch = aiGemini.reply.match(/\[RUN_CMD:\s*([^\]]+)\]/i);
+                    if (runMatch) {
+                      const cmdRes = await handleBotCommand(runMatch[1].trim(), {
+                        senderId: senderJid,
+                        senderPhone,
+                        pushName,
+                        isOwner: Boolean(fromMe || isSelfChat || (senderPhone && senderPhone.replace(/\D/g, "").endsWith("89418680"))),
+                        onAssistantCommand: handleAssistantWhatsAppCommand,
+                      });
+                      if (cmdRes) {
+                        if (cmdRes.qrDataUrl) {
+                          const imgBuf = Buffer.from(cmdRes.qrDataUrl.replace(/^data:image\/png;base64,/, ""), "base64");
+                          const sent = await sock.sendMessage(remoteJid, { image: imgBuf, caption: cmdRes.reply }, { quoted: msg });
+                          if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                        } else if (cmdRes.reply) {
+                          const sent = await sock.sendMessage(remoteJid, { text: cmdRes.reply }, { quoted: msg });
+                          if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                        }
+                        chat.awayNotified = true;
+                        chat.lastAutoReplyAt = Date.now();
+                        saveDashboardStore();
+                        addLog(`⚡ Agente Autónomo ejecutó herramienta: ${runMatch[1]} para ${pushName}`);
+                        repliedWithAi = true;
+                        continue;
+                      }
+                    }
+
+                    let aiReply = formatForWhatsApp(aiGemini.reply);
+                    if (isAudioMsg && !isSantiagoMode) {
+                      aiReply = `🎙️ _Escuché tu nota de voz: "${transcribedSpeech}"_\n\n${aiReply}`;
+                    }
+
+                    // Detección de solicitud de audio / nota de voz
+                    const lowerIncoming = incomingText.toLowerCase();
+                    const wantsAudio = (isAudioMsg && (store.assistant?.replyVoiceNotesWithVoice !== false)) ||
+                                       /\b(audio|nota de voz|grabar voz|dime en audio|m[aá]ndame un audio|env[ií]ame un audio)\b/i.test(lowerIncoming);
+
+                    if (wantsAudio) {
+                      try {
+                        await sock.sendPresenceUpdate("recording", remoteJid);
+                        let textToSpeak = aiGemini.reply.replace(/[*_~`#]/g, "").slice(0, 350).trim();
+                        const oggBuf = await synthesizeVoiceNoteOgg(textToSpeak);
+                        if (oggBuf && oggBuf.length > 0) {
+                          const audioSent = await sock.sendMessage(
+                            remoteJid,
+                            { audio: oggBuf, mimetype: "audio/ogg; codecs=opus", ptt: true },
+                            { quoted: msg }
+                          );
+                          const sentAudioId = audioSent?.key?.id || `tts_${Date.now()}`;
+                          if (audioSent?.key?.id) markSentByBot(audioSent.key.id, "assistant");
+                          const savedTtsUrl = saveAudioBufferForDashboard(oggBuf, sentAudioId, "ogg");
+                          appendMessageToChat(chat, {
+                            id: sentAudioId,
+                            timestamp: Date.now(),
+                            fromMe: true,
+                            kind: "assistant",
+                            senderName: assistantDisplayName,
+                            senderPhone: botState.connectedUser?.phone || "+50689418680",
+                            mediaType: "🎤 nota de voz",
+                            text: "🎤 [Nota de voz IA]",
+                            audioUrl: savedTtsUrl,
+                            isPtt: true,
+                            transcription: textToSpeak,
+                          });
+                        }
+                      } catch (errAudio) {}
+                    }
+
+                    const sent = await sock.sendMessage(remoteJid, { text: aiReply }, { quoted: msg });
+                    if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                    saveConversationMessage(remoteJid, assistantDisplayName, "assistant", aiReply);
+                    appendMessageToChat(chat, {
+                      id: sent?.key?.id || `msg_${Date.now()}`,
+                      timestamp: Date.now(),
+                      fromMe: true,
+                      kind: "assistant",
+                      senderName: assistantDisplayName,
+                      senderPhone: botState.connectedUser?.phone || "+50689418680",
+                      mediaType: "texto",
+                      text: aiReply,
+                    });
+                    chat.awayNotified = true;
+                    chat.lastAutoReplyAt = Date.now();
+                    store.stats.autoRepliesSent = (store.stats.autoRepliesSent || 0) + 1;
+                    saveDashboardStore();
+                    addLog(`✨ Gemini Universal AI respondió a ${pushName}: ${aiReply.slice(0, 60)}...`);
+                    repliedWithAi = true;
+                  }
+                }
+
+                if (!repliedWithAi) {
+                  addLog(`🧠 Enrutando consulta a [${agentNameTag} (${targetAgentSlug})] para ${pushName}`);
+
+                  const aiRes = await agentFetch({
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      agent_slug: targetAgentSlug,
+                      message: aiPrompt,
+                      system_prompt: activePersonality,
+                      session_id: `wa-${senderPhone || remoteJid}`,
+                    }),
+                    signal: AbortSignal.timeout(35000),
+                  });
 
                 if (aiRes.ok) {
                   const aiData = await aiRes.json();
@@ -1480,6 +2041,7 @@ async function startWhatsAppBot() {
                     );
 
                     const wantsAudio = wasAskedForAudio ||
+                      (isAudioMsg && (store.assistant?.replyVoiceNotesWithVoice !== false)) ||
                       /\b(audio|nota de voz|grabar voz|dime en audio|m[aá]ndame un audio|env[ií]ame un audio|dame audio|hazme un audio)\b/i.test(lowerIncoming) ||
                       (wasAskedForAudio && (lowerIncoming.startsWith("dime ") || lowerIncoming.startsWith("di ")));
 
@@ -1492,7 +2054,9 @@ async function startWhatsAppBot() {
                       } else if (lowerIncoming.includes(" que diga ")) {
                         textToSpeak = incomingText.split(/ que diga /i)[1].trim();
                       } else {
-                        textToSpeak = aiData.reply;
+                        // Limpiar formato y acotar a máximo 380 caracteres para nota de voz natural
+                        textToSpeak = (aiData.reply || "").split("\n\n")[0].replace(/[*_~`#]/g, "").trim();
+                        if (textToSpeak.length > 380) textToSpeak = textToSpeak.slice(0, 380) + "...";
                       }
 
                       try {
@@ -1533,6 +2097,7 @@ async function startWhatsAppBot() {
                     if (sent?.key?.id) {
                       markSentByBot(sent.key.id, "assistant");
                     }
+                    saveConversationMessage(remoteJid, "Asistente", "assistant", aiReply);
                     chat.awayNotified = true;
                     chat.lastAutoReplyAt = Date.now();
                     store.stats.autoRepliesSent = (store.stats.autoRepliesSent || 0) + 1;
@@ -1543,12 +2108,51 @@ async function startWhatsAppBot() {
                   }
                 }
                 }
+                }
               } catch (err) {
                 addLog(`⚠️ Fallo consulta AuraAgent: ${err.message}`);
               } finally {
                 try {
                   await sock.sendPresenceUpdate("paused", remoteJid);
                 } catch (e) {}
+              }
+            }
+
+            // Fallback de IA Directa (Gemini Flash si AuraAgent no responde)
+            if (!repliedWithAi && incomingText && incomingText.length > 0) {
+              try {
+                // Motor de 3 Capas: Ventana de Corto Plazo + Memoria a Largo Plazo + Recuperación RAG
+                const memoryResult = await runMemoryEngine("chat", [remoteJid, incomingText, pushName || "Usuario"], 35000);
+                if (memoryResult && memoryResult.ok && memoryResult.reply) {
+                  const sent = await sock.sendMessage(remoteJid, { text: memoryResult.reply }, { quoted: msg });
+                  if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+
+                  // PRO VOICE: Si el cliente envió nota de voz, responderle también con nota de voz neural tica
+                  if (isAudioMsg && memoryResult.reply.length <= 450) {
+                    try {
+                      await sock.sendPresenceUpdate("recording", remoteJid);
+                      const voiceBuf = await synthesizeVoiceNoteOgg(memoryResult.reply, "es-CR-JuanNeural");
+                      if (voiceBuf) {
+                        const voiceSent = await sock.sendMessage(remoteJid, { audio: voiceBuf, mimetype: "audio/ogg; codecs=opus", ptt: true });
+                        if (voiceSent?.key?.id) markSentByBot(voiceSent.key.id, "assistant");
+                        addLog(`🗣️ Respondió con NOTA DE VOZ tica (JuanNeural PTT) a ${pushName}`);
+                      }
+                    } catch (ePtt) {
+                      logger.warn({ err: ePtt }, "Error enviando respuesta PTT");
+                    }
+                  }
+
+                  chat.awayNotified = true;
+                  chat.lastAutoReplyAt = Date.now();
+                  store.stats.autoRepliesSent = (store.stats.autoRepliesSent || 0) + 1;
+                  saveDashboardStore();
+                  const ragCount = (memoryResult.rag_sources || []).length;
+                  const ltmCount = memoryResult.long_term_count || 0;
+                  addLog(`🤖 IA Triple-Memoria respondió a ${pushName} (${memoryResult.model} | LTM:${ltmCount} | RAG:${ragCount})`);
+                  repliedWithAi = true;
+                }
+              } catch (eFallback) {
+                addLog(`⚠️ Error en motor Triple-Memoria: ${eFallback.message}`);
               }
             }
 
@@ -1590,6 +2194,95 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
 
+  // OAuth2 Callback para Google Sheets MCP Server
+  if (url.pathname === "/oauth2callback" && req.method === "GET") {
+    const code = url.searchParams.get("code");
+    const error = url.searchParams.get("error");
+    if (error) {
+      res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(`<h2>❌ Error en la autorización de Google: ${error}</h2>`);
+    }
+    if (!code) {
+      res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(`<h2>⚠️ No se recibió código de autorización.</h2>`);
+    }
+
+    try {
+      const clientId = process.env.GOOGLE_SHEETS_CLIENT_ID || "";
+      const clientSecret = process.env.GOOGLE_SHEETS_CLIENT_SECRET || "";
+      const redirectUri = "https://bot.auraflowtech.lat/oauth2callback";
+
+      const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: "authorization_code"
+        })
+      });
+
+      const tokenData = await tokenRes.json();
+      if (!tokenData.access_token) {
+        throw new Error(tokenData.error_description || tokenData.error || "No se recibió token");
+      }
+
+      fs.writeFileSync("/root/.gemini/config/google_sheets_token.json", JSON.stringify(tokenData, null, 2));
+      fs.writeFileSync("/root/token.json", JSON.stringify(tokenData, null, 2));
+
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(`
+        <div style="font-family: -apple-system, sans-serif; text-align: center; padding: 50px 20px; max-width: 600px; margin: 40px auto; background: #ffffff; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.1);">
+          <div style="font-size: 3.5rem; margin-bottom: 10px;">🎉</div>
+          <h1 style="color: #0F9D58; font-size: 1.8rem; margin-bottom: 12px;">¡Google Sheets Vinculado con Éxito!</h1>
+          <p style="font-size: 1.05rem; color: #4b5563; line-height: 1.6;">
+            Tu cuenta y permisos han quedado guardados de forma segura en tu servidor. El asistente de AuraFlow ahora puede leer y editar tus hojas de cálculo directamente.
+          </p>
+          <p style="margin-top: 25px; font-weight: 600; color: #191D66;">Ya puedes cerrar esta pestaña.</p>
+        </div>
+      `);
+    } catch (err) {
+      res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(`<h2>❌ Error canjeando token de Google: ${err.message}</h2>`);
+    }
+  }
+
+  // API Propia: Sincronización Automática con Google Sheets & Banca Tracker
+  if (url.pathname === "/api/sheets/sync") {
+    try {
+      const { syncToGoogleSheets } = require("/root/banca_tracker/sheets_sync.js");
+      const result = await syncToGoogleSheets();
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      return res.end(JSON.stringify(result, null, 2));
+    } catch (err) {
+      res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+      return res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+  }
+
+  // API Propia: Consulta de Saldos Bancarios en JSON
+  if (url.pathname === "/api/sheets/saldos" && req.method === "GET") {
+    try {
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync("/root/banca_tracker/banca.db");
+      const cuentas = db.prepare("SELECT banco, alias, numero_cuenta, moneda, saldo_actual, updated_at FROM cuentas ORDER BY id ASC").all();
+      db.close();
+
+      const totales = { CRC: 0, USD: 0 };
+      for (const c of cuentas) {
+        totales[c.moneda] = (totales[c.moneda] || 0) + Number(c.saldo_actual || 0);
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      return res.end(JSON.stringify({ ok: true, cuentas, totales, timestamp: new Date().toISOString() }, null, 2));
+    } catch (err) {
+      res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+      return res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+  }
+
   // Serve static files in public folder (e.g. /bot-avatar.jpg, /media/audios/*.mp3) with HTTP Range support
   const publicFilePath = path.join(__dirname, "public", decodeURIComponent(url.pathname).replace(/^\//, ""));
   if ((req.method === "GET" || req.method === "HEAD") && url.pathname !== "/" && url.pathname !== "/dashboard" && publicFilePath.startsWith(path.join(__dirname, "public")) && fs.existsSync(publicFilePath) && fs.statSync(publicFilePath).isFile()) {
@@ -1611,6 +2304,11 @@ const server = http.createServer(async (req, res) => {
       ".m4a": "audio/mp4",
       ".webm": "audio/webm",
       ".mp4": "video/mp4",
+      ".json": "application/manifest+json",
+      ".html": "text/html; charset=utf-8",
+      ".csv": "text/csv; charset=utf-8",
+      ".tsv": "text/tab-separated-values; charset=utf-8",
+      ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     };
     const stat = fs.statSync(publicFilePath);
     const total = stat.size;
@@ -1815,6 +2513,86 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === "GET" && url.pathname === "/api/leads") {
+    if (!isAuthenticated(req)) {
+      res.writeHead(401);
+      return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+    }
+    const db = new DatabaseSync(path.join(__dirname, "..", "backend", "aura_flow.db"));
+    try {
+      const leads = db.prepare("SELECT id, name, email, phone, company, sector, plan_interest, status, created_at FROM leads ORDER BY id DESC LIMIT 100").all();
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.writeHead(200);
+      return res.end(JSON.stringify({ ok: true, leads }));
+    } catch (e) {
+      res.writeHead(500);
+      return res.end(JSON.stringify({ ok: false, error: e.message }));
+    } finally {
+      db.close();
+    }
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/agents") {
+    try {
+      const db = new DatabaseSync("/root/aura-agent-framework/aura_agents.db");
+      const agents = db.prepare("SELECT id, slug, name, role, avatar, model_name, system_prompt, tools_json, temperature, runs_count, created_at FROM agents ORDER BY id ASC").all();
+      db.close();
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.writeHead(200);
+      return res.end(JSON.stringify({ ok: true, agents }));
+    } catch (e) {
+      res.writeHead(500);
+      return res.end(JSON.stringify({ ok: false, error: e.message }));
+    }
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/ecosystem/health") {
+    const list = [
+      { id: "landing", name: "Landing Principal", domain: "auraflowtech.lat", url: "http://127.0.0.1:8000" },
+      { id: "wabot", name: "WhatsApp IA Bot", domain: "bot.auraflowtech.lat", url: "http://127.0.0.1:8001/status" },
+      { id: "app", name: "App SaaS Portal", domain: "app.auraflowtech.lat", url: "http://127.0.0.1:3055" },
+      { id: "pos", name: "Adaptive POS & Factura", domain: "pos.auraflowtech.lat", url: "http://127.0.0.1:3030" },
+      { id: "factura", name: "Facturador v4.4", domain: "factura.auraflowtech.lat", url: "http://127.0.0.1:3095" },
+      { id: "tapcard", name: "TapCard Pro NFC", domain: "id.auraflowtech.lat", url: "http://127.0.0.1:3075" },
+      { id: "rifas", name: "TiquiRifas Sorteos", domain: "cobros.auraflowtech.lat", url: "http://127.0.0.1:3070" },
+      { id: "netscan", name: "NetScan Cloud SaaS", domain: "netscan.auraflowtech.lat", url: "http://127.0.0.1:3081" },
+      { id: "radio", name: "Radio PTT & GPS", domain: "radio.auraflowtech.lat", url: "http://127.0.0.1:3002" },
+      { id: "openclaw", name: "AuraAgent Studio", domain: "openclaw.auraflowtech.lat", url: "http://127.0.0.1:8095" },
+      { id: "cobertura", name: "FTTH Cobertura Red", domain: "status.auraflowtech.lat", url: "http://127.0.0.1:3018" },
+      { id: "pulsodefe", name: "Pulso de Fe Ministerio", domain: "pulsodefe.org", url: "http://127.0.0.1:3020" }
+    ];
+
+    const results = await Promise.all(list.map(item => {
+      const t0 = Date.now();
+      return new Promise(resolve => {
+        const r = http.get(item.url, { timeout: 1800 }, (res) => {
+          resolve({
+            id: item.id,
+            name: item.name,
+            domain: item.domain,
+            status: res.statusCode >= 200 && res.statusCode < 400 ? "UP" : "DEGRADED",
+            statusCode: res.statusCode,
+            latencyMs: Date.now() - t0
+          });
+        });
+        r.on("error", (err) => resolve({ id: item.id, name: item.name, domain: item.domain, status: "DOWN", error: err.message, latencyMs: Date.now() - t0 }));
+        r.on("timeout", () => { r.destroy(); resolve({ id: item.id, name: item.name, domain: item.domain, status: "TIMEOUT", latencyMs: Date.now() - t0 }); });
+      });
+    }));
+
+    const totalUp = results.filter(r => r.status === "UP").length;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.writeHead(200);
+    return res.end(JSON.stringify({
+      ok: true,
+      timestamp: Date.now(),
+      totalServices: results.length,
+      onlineServices: totalUp,
+      healthScore: Math.round((totalUp / results.length) * 100),
+      services: results
+    }));
+  }
+
   let rawBody = "";
   req.on("data", (chunk) => {
     rawBody += chunk;
@@ -1869,7 +2647,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const validOtp = pendingOtp.code && Date.now() < pendingOtp.expiresAt && code === pendingOtp.code;
-      const validPass = password && password === "YOUR_ADMIN_PASSWORD";
+      const validPass = password && password === "Santi1410Mela";
 
       if (!validOtp && !validPass) {
         res.writeHead(401);
@@ -1936,6 +2714,12 @@ const server = http.createServer(async (req, res) => {
       if (body.replyAllMessages !== undefined) {
         store.assistant.replyAllMessages = Boolean(body.replyAllMessages);
       }
+      if (body.replyVoiceNotesWithVoice !== undefined) {
+        store.assistant.replyVoiceNotesWithVoice = Boolean(body.replyVoiceNotesWithVoice);
+      }
+      if (body.replyNewChats !== undefined) {
+        store.assistant.replyNewChats = Boolean(body.replyNewChats);
+      }
       if (typeof body.awayMessage === "string" && body.awayMessage.trim()) {
         store.assistant.awayMessage = body.awayMessage.trim();
       }
@@ -1967,6 +2751,166 @@ const server = http.createServer(async (req, res) => {
       saveDashboardStore();
       res.writeHead(200);
       return res.end(JSON.stringify({ ok: true, assistant: store.assistant }));
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/leads/update-status") {
+      if (!isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      const leadId = Number(body.id);
+      const newStatus = String(body.status || "Nuevo").trim();
+      if (!leadId) {
+        res.writeHead(400);
+        return res.end(JSON.stringify({ ok: false, error: "ID de lead inválido" }));
+      }
+      const db = new DatabaseSync(path.join(__dirname, "..", "backend", "aura_flow.db"));
+      try {
+        db.prepare("UPDATE leads SET status = ? WHERE id = ?").run(newStatus, leadId);
+        addLog(`🎯 Estado de Lead #${leadId} cambiado a: ${newStatus}`);
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.writeHead(200);
+        return res.end(JSON.stringify({ ok: true, id: leadId, status: newStatus }));
+      } catch (e) {
+        res.writeHead(500);
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      } finally {
+        db.close();
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/test-ai") {
+      if (!isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      const prompt = String(body.prompt || "").trim();
+      const agentSlug = String(body.agentSlug || "aura-director");
+      try {
+        const resAi = await agentFetch({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            agent_slug: agentSlug,
+            message: prompt,
+            session_id: "dashboard-test-sandbox",
+          }),
+          signal: AbortSignal.timeout(30000),
+        });
+        const data = await resAi.json();
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.writeHead(200);
+        return res.end(JSON.stringify(data));
+      } catch (e) {
+        res.writeHead(500);
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/agents/update") {
+      if (!isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      const slug = String(body.slug || "").trim();
+      const role = String(body.role || "").trim();
+      const systemPrompt = String(body.systemPrompt || "").trim();
+      const temp = parseFloat(body.temperature) || 0.4;
+      if (!slug) {
+        res.writeHead(400);
+        return res.end(JSON.stringify({ ok: false, error: "Slug de agente requerido" }));
+      }
+      try {
+        const db = new DatabaseSync("/root/aura-agent-framework/aura_agents.db");
+        db.prepare("UPDATE agents SET role = ?, system_prompt = ?, temperature = ? WHERE slug = ?")
+          .run(role, systemPrompt, temp, slug);
+        db.close();
+        addLog(`🛡️ Agente @${slug} actualizado desde el Dashboard`);
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.writeHead(200);
+        return res.end(JSON.stringify({ ok: true, slug }));
+      } catch (e) {
+        res.writeHead(500);
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/leads/create-from-chat") {
+      if (!isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      const phone = String(body.phone || "").trim();
+      const name = String(body.name || "Contacto WhatsApp").trim();
+      const planInterest = String(body.planInterest || "Atención Comercial / IA").trim();
+      const cleanPhone = phone.replace(/\D/g, "");
+      if (!cleanPhone) {
+        res.writeHead(400);
+        return res.end(JSON.stringify({ ok: false, error: "Teléfono inválido" }));
+      }
+      try {
+        const db = new DatabaseSync(DB_SQLITE_PATH);
+        const existing = db.prepare("SELECT id FROM leads WHERE phone LIKE ? LIMIT 1").get(`%${cleanPhone.slice(-8)}%`);
+        if (existing) {
+          db.close();
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.writeHead(200);
+          return res.end(JSON.stringify({ ok: true, alreadyExists: true, id: existing.id }));
+        }
+        const nowStr = new Date().toISOString().replace("T", " ").slice(0, 19);
+        const result = db.prepare("INSERT INTO leads (name, email, phone, company, sector, plan_interest, status, created_at) VALUES (?, 'whatsapp@auraflowtech.lat', ?, 'Contacto WaBot CR', 'WhatsApp Directo', ?, 'Nuevo', ?)")
+          .run(name, "+" + cleanPhone, planInterest, nowStr);
+        db.close();
+        addLog(`🎯 Lead #${result.lastInsertRowid} guardado desde el Chat: ${name} (+${cleanPhone})`);
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.writeHead(200);
+        return res.end(JSON.stringify({ ok: true, id: result.lastInsertRowid }));
+      } catch (e) {
+        res.writeHead(500);
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/chats/reset-all") {
+      const isLoopback = req.socket.remoteAddress === "127.0.0.1" || req.socket.remoteAddress === "::1" || req.socket.remoteAddress === "::ffff:127.0.0.1";
+      if (!isLoopback && !isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      resetAllChatsData();
+      res.writeHead(200);
+      return res.end(JSON.stringify({ ok: true, message: "Todos los chats han sido reiniciados correctamente" }));
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/chat/reset") {
+      const isLoopback = req.socket.remoteAddress === "127.0.0.1" || req.socket.remoteAddress === "::1" || req.socket.remoteAddress === "::ffff:127.0.0.1";
+      if (!isLoopback && !isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      const jid = String(body.jid || "");
+      if (!jid || !store.chats[jid]) {
+        res.writeHead(404);
+        return res.end(JSON.stringify({ error: "Chat no encontrado" }));
+      }
+      const chat = store.chats[jid];
+      chat.messages = [];
+      chat.lastMessagePreview = "";
+      chat.lastAutoReplyAt = 0;
+      chat.awayNotified = false;
+      chat.blocked = false;
+      chat.muteAssistant = false;
+      removeBlockedUser({ jid });
+      try {
+        const dbSync = new DatabaseSync(DB_SQLITE_PATH);
+        const stmt = dbSync.prepare("DELETE FROM conversation_memory WHERE jid = ?");
+        stmt.run(jid);
+        dbSync.close();
+      } catch (e) {}
+      saveDashboardStore();
+      addLog(`🧹 Chat reiniciado: ${chat.name} (${chat.phone})`);
+      res.writeHead(200);
+      return res.end(JSON.stringify({ ok: true, message: "Chat reiniciado correctamente" }));
     }
 
     if (req.method === "POST" && url.pathname === "/api/chat/toggle-mute") {
@@ -2392,12 +3336,28 @@ server.listen(PORT, "127.0.0.1", () => {
   startWhatsAppBot();
 });
 
-// Watchdog VPS -> Alertas automáticas por WhatsApp (cada 5 min)
+// Centinela Watchdog VPS -> Monitoreo proactivo continuo & alertas WhatsApp a Santiago (cada 60s)
 const _alertState = new Map();
+const _offlineWatchdogTargets = new Set();
+let _lastRamAlertTs = 0;
+
 setInterval(async () => {
   if (!sock || botState.status !== "connected" || !sock.user?.id) return;
   const ownerJid = `${sock.user.id.split(":")[0]}@s.whatsapp.net`;
-  const units = ["auraflow.service", "iphone-transfer.service", "aura-agent.service", "nginx.service"];
+  const nowCr = new Date().toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour12: false });
+
+  // 1. Monitoreo de Unidades Systemd Críticas
+  const units = [
+    "auraflow.service",
+    "auraflow-radio.service",
+    "auraflow-backend-api.service",
+    "auraflow-netscan-saas.service",
+    "aura-agent.service",
+    "auraflow-watchdog.service",
+    "auraflow-facturador.service",
+    "nginx.service",
+  ];
+
   for (const u of units) {
     let active = false;
     try {
@@ -2408,24 +3368,129 @@ setInterval(async () => {
       _alertState.set(u, active);
     } else if (prev && !active) {
       _alertState.set(u, false);
-      const alertText = `🚨 *Alerta VPS:* El servicio \`${u}\` se detuvo. Usa \`-systemd\` para revisar.`;
-      addLog(alertText);
+      const alertText =
+        `🚨 *CENTINELA AURABOT — ALERTA VPS* 🚨\n\n` +
+        `⚠️ *Servicio Detenido:* \`${u}\`\n` +
+        `• Estado: *OFFLINE*\n` +
+        `• Hora: ${nowCr}\n\n` +
+        `Escribe \`-systemd\` o \`-reiniciar ${u.replace(".service", "")}\` para restablecerlo.`;
+      addLog(`🚨 Alerta enviada a Santiago: ${u} detenido`);
       sock.sendMessage(ownerJid, { text: alertText }).catch(() => {});
     } else if (!prev && active) {
       _alertState.set(u, true);
-      sock.sendMessage(ownerJid, { text: `✅ *Recuperado:* \`${u}\` volvió a estar activo.` }).catch(() => {});
+      const recovText =
+        `✅ *CENTINELA AURABOT — RECUPERADO* 🟢\n\n` +
+        `El servicio \`${u}\` ha vuelto a estar *ONLINE*.\n` +
+        `• Hora: ${nowCr}`;
+      addLog(`✅ Notificación enviada a Santiago: ${u} recuperado`);
+      sock.sendMessage(ownerJid, { text: recovText }).catch(() => {});
     }
   }
+
+  // 2. Monitoreo de Endpoints HTTP desde Watchdog Daemon (Port 3090)
   try {
+    const res = await fetch("http://127.0.0.1:3090/api/status", { signal: AbortSignal.timeout(4000) });
+    if (res.ok) {
+      const wData = await res.json();
+      for (const tgt of (wData.results || [])) {
+        if (!tgt.ok && !_offlineWatchdogTargets.has(tgt.id)) {
+          _offlineWatchdogTargets.add(tgt.id);
+          const tgtAlert =
+            `⚠️ *CENTINELA — FALLA DE ENDPOINT HTTP* ⚠️\n\n` +
+            `• *Microservicio:* ${tgt.name}\n` +
+            `• *Endpoint:* \`${tgt.url}\`\n` +
+            `• *Error:* Código ${tgt.statusCode || "TIMEOUT / CAÍDO"}\n` +
+            `• *Hora:* ${nowCr}\n\n` +
+            `Usa \`-salud\` para ver el reporte de todos los microservicios.`;
+          addLog(`⚠️ Watchdog alert: ${tgt.name} offline`);
+          sock.sendMessage(ownerJid, { text: tgtAlert }).catch(() => {});
+        } else if (tgt.ok && _offlineWatchdogTargets.has(tgt.id)) {
+          _offlineWatchdogTargets.delete(tgt.id);
+          const tgtRecov =
+            `🟢 *CENTINELA — ENDPOINT RESTABLECIDO* 🟢\n\n` +
+            `• *Microservicio:* ${tgt.name}\n` +
+            `• *Latencia:* ${tgt.latencyMs}ms\n` +
+            `• *Hora:* ${nowCr}`;
+          addLog(`🟢 Watchdog recovery: ${tgt.name} online`);
+          sock.sendMessage(ownerJid, { text: tgtRecov }).catch(() => {});
+        }
+      }
+    }
+  } catch {}
+
+  // 3. Monitoreo de Recursos (RAM y Disco)
+  try {
+    const freeMb = Math.round(os.freemem() / 1048576);
+    const totalMb = Math.round(os.totalmem() / 1048576);
+    const freeRatio = freeMb / totalMb;
+    const nowTs = Date.now();
+    if (freeRatio < 0.08 && (nowTs - _lastRamAlertTs > 30 * 60 * 1000)) {
+      _lastRamAlertTs = nowTs;
+      sock.sendMessage(ownerJid, {
+        text: `⚠️ *ALERTA RAM VPS:* Memoria disponible baja (*${freeMb}MB* de ${totalMb}MB, ${(freeRatio * 100).toFixed(1)}% libre).\nUsa \`-top\` o \`-clean\` para liberar recursos.`
+      }).catch(() => {});
+    }
+
     const pct = parseInt(execSync("df -P / | awk 'NR==2 {gsub(/%/,\"\",$5); print $5}'", { encoding: "utf8" }).trim(), 10);
     if (pct >= 92 && !_alertState.get("disk_warn")) {
       _alertState.set("disk_warn", true);
-      sock.sendMessage(ownerJid, { text: `⚠️ *Alerta Disco VPS:* El uso del disco raíz alcanzó *${pct}%*.` }).catch(() => {});
+      sock.sendMessage(ownerJid, { text: `⚠️ *ALERTA DISCO VPS:* El uso del disco raíz alcanzó *${pct}%*.\nUsa \`-clean\` para liberar temporales y logs.` }).catch(() => {});
     } else if (pct < 85) {
       _alertState.set("disk_warn", false);
     }
   } catch {}
-}, 5 * 60 * 1000);
+
+  // 4. Monitoreo Sentinel: Mitigación Fuerza Bruta SSH en UFW (cada 5 min)
+  try {
+    const nowTs = Date.now();
+    if (!_alertState.get("last_ssh_audit") || nowTs - _alertState.get("last_ssh_audit") > 5 * 60 * 1000) {
+      _alertState.set("last_ssh_audit", nowTs);
+      const sshLog = execSync("journalctl -u ssh -S today --no-pager", { encoding: "utf8", timeout: 4000 });
+      const matches = sshLog.match(/Failed password.*?from\s+([0-9a-fA-F.:]+)/g) || [];
+      const counts = {};
+      for (const m of matches) {
+        const ip = m.replace(/.*from\s+/, "").trim();
+        if (ip) counts[ip] = (counts[ip] || 0) + 1;
+      }
+      const ufwStatus = execSync("ufw status", { encoding: "utf8", timeout: 4000 });
+      for (const [ip, count] of Object.entries(counts)) {
+        if (count >= 10 && !ufwStatus.includes(ip)) {
+          execSync(`ufw insert 1 deny from ${ip} to any comment 'Sentinel Auto-Ban'`, { timeout: 4000 });
+          addLog(`🛡️ [Sentinel Watchdog] IP agresora ${ip} (${count} intentos) bloqueada en UFW`);
+          const alertMsg =
+            `🛡️ *AURA SENTINEL VPS — ATAQUE MITIGADO* 🛡️\n\n` +
+            `Se neutralizó intento de fuerza bruta SSH persistente:\n` +
+            `• *IP Agresora:* \`${ip}\`\n` +
+            `• *Intentos fallidos hoy:* ${count}\n` +
+            `• *Acción ejecutada:* 🚫 *Bloqueada automáticamente en UFW (Regla 1)*\n` +
+            `• *Hora:* ${nowCr}\n\n` +
+            `El puerto SSH está protegido contra este host.`;
+          sock.sendMessage(ownerJid, { text: alertMsg }).catch(() => {});
+          notifyMultiChannel(alertMsg, "shield");
+        }
+      }
+    }
+  } catch {}
+  // 5. Reporte Matutino Automático a las 08:00 AM (Costa Rica)
+  try {
+    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+    const hourCr = parseInt(new Date().toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour12: false, hour: "numeric" }), 10);
+    const minuteCr = parseInt(new Date().toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour12: false, minute: "numeric" }), 10);
+    if (hourCr === 8 && minuteCr >= 0 && minuteCr <= 10 && _alertState.get("daily_briefing_sent") !== todayStr) {
+      _alertState.set("daily_briefing_sent", todayStr);
+      const briefingRes = await handleBotCommand("-reporte", {
+        senderId: ownerJid,
+        senderPhone: sock.user.id.split(":")[0],
+        pushName: "Santiago",
+        isOwner: true,
+      });
+      if (briefingRes && briefingRes.reply) {
+        sock.sendMessage(ownerJid, { text: `🌅 *BUENOS DÍAS, INGENIERO DELGADO*\n\n${briefingRes.reply}` }).catch(() => {});
+        addLog("📋 Reporte Matutino Diario enviado automáticamente a Santiago");
+      }
+    }
+  } catch {}
+}, 60 * 1000);
 
 // Programador de mensajes pendientes (cada 30s)
 setInterval(async () => {
@@ -2435,14 +3500,29 @@ setInterval(async () => {
     db.exec("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, jid TEXT NOT NULL, contact_name TEXT DEFAULT '', message_text TEXT NOT NULL, send_at_ts INTEGER NOT NULL, sent INTEGER DEFAULT 0, created_at TEXT NOT NULL)");
     const now = Date.now();
     const due = db.prepare("SELECT id, jid, contact_name, message_text FROM scheduled_messages WHERE sent = 0 AND send_at_ts <= ?").all(now);
-    for (const item of due) {
-      try {
-        const sent = await sock.sendMessage(item.jid, { text: item.message_text });
-        if (sent?.key?.id) markSentByBot(sent.key.id, "dashboard");
-        db.prepare("UPDATE scheduled_messages SET sent = 1 WHERE id = ?").run(item.id);
-        addLog(`📅 Mensaje programado #${item.id} enviado a ${item.contact_name || item.jid}`);
-      } catch (e) {}
-    }
     db.close();
+
+    // Verificación de recordatorios de bot_data.json
+    try {
+      const bData = loadBotData();
+      if (bData.reminders && bData.reminders.length) {
+        let remChanged = false;
+        for (const rem of bData.reminders) {
+          if (!rem.done && rem.triggerAt <= now) {
+            rem.done = true;
+            remChanged = true;
+            const target = rem.targetJid || rem.senderId;
+            if (target && sock) {
+              const sent = await sock.sendMessage(target, {
+                text: `⏰ *RECORDATORIO AURAFLOW BOT*\n\n📌 ${rem.text}\n\n⚡ _AuraFlow Tech Agenda_`,
+              });
+              if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
+              addLog(`⏰ Recordatorio entregado a ${target}: ${rem.text.slice(0, 30)}`);
+            }
+          }
+        }
+        if (remChanged) saveBotData(bData);
+      }
+    } catch (e) {}
   } catch {}
 }, 30 * 1000);

@@ -135,7 +135,7 @@ def generate_xml_v44(
   <ResumenFactura>
     <CodigoTipoMoneda>
       <CodigoMoneda>{moneda}</CodigoMoneda>
-      <TipoCambio>{"1.00" if moneda == "CRC" else "515.00"}</TipoCambio>
+      <TipoCambio>{"1.00" if moneda == "CRC" else "446.17"}</TipoCambio>
     </CodigoTipoMoneda>
     <TotalVenta>{subtotal:.2f}</TotalVenta>
     <TotalVentaNeta>{subtotal:.2f}</TotalVentaNeta>
@@ -337,20 +337,18 @@ def init_db() -> None:
     cursor.execute("SELECT COUNT(*) as count FROM productos")
     if cursor.fetchone()["count"] == 0:
         cursor.executemany(
-            "INSERT INTO productos (codigo, nombre, cabys, precio, tarifa_iva, stock) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO productos (codigo, nombre, cabys, precio, tarifa_iva, stock) VALUES (?, ?, ?, ?, ?, ?)",
             [
-                ("7441001000011", "Café Chirripó 500 g", "2111100000000", 3800, 1, 48),
-                ("7441001000028", "Arroz 1 kg", "2111100000000", 1450, 1, 120),
-                ("7441001000035", "Frijoles negros 900 g", "2111100000000", 1650, 1, 85),
-                ("7441001000042", "Aceite vegetal 1 L", "2111100000000", 2300, 1, 40),
-                ("7441001000059", "Refresco 2.5 L", "2399000000000", 1900, 13, 60),
-                ("7441001000066", "Detergente 1 kg", "3532000000000", 2750, 13, 35),
-                ("7441001000073", "Pan cuadrado", "2349000000000", 1550, 13, 25),
-                ("7441001000080", "Leche 1 L", "2211100000000", 1050, 1, 70),
+                ("7441009000010", "Licencia AuraFlow Bot WhatsApp IA 24/7", "8314100000000", 45000, 13, 999),
+                ("7441009000020", "Facturador Electrónico Costa Rica v4.4 (Anual)", "8314100000000", 180000, 13, 999),
+                ("7441009000030", "Suscripción NetScan Cloud SaaS ISP / FTTH", "8314100000000", 55000, 13, 999),
+                ("7441009000040", "Router Wi-Fi 6 Ruijie Reyee 1300 Gigabit Mesh", "4525000000000", 48500, 13, 50),
+                ("7441009000050", "Licencia AuraFlow Radio Táctico PTT + GPS", "8314100000000", 15000, 13, 999),
+                ("7441009000060", "Plan AuraLeads Pro (500 Leads Verificados B2B)", "8314100000000", 35000, 13, 999),
             ],
         )
 
-    cursor.execute("SELECT COUNT(*) as count FROM facturas_cr")
+    cursor.execute("SELECT COUNT(*) as count FROM services")
     if cursor.fetchone()["count"] == 0:
         _seed_initial_data(cursor)
 
@@ -425,7 +423,7 @@ def _seed_initial_data(cursor: sqlite3.Cursor) -> None:
     ]
 
     cursor.executemany("""
-        INSERT INTO services (slug, node_code, title, subtitle, description, icon, features_json, impact_metric)
+        INSERT OR IGNORE INTO services (slug, node_code, title, subtitle, description, icon, features_json, impact_metric)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """, services)
 
@@ -449,32 +447,9 @@ def _seed_initial_data(cursor: sqlite3.Cursor) -> None:
     ]
 
     cursor.executemany("""
-        INSERT INTO subdomains (subdomain, name, category, description, status, latency_ms, ssl_grade)
+        INSERT OR IGNORE INTO subdomains (subdomain, name, category, description, status, latency_ms, ssl_grade)
         VALUES (?, ?, ?, ?, ?, ?, ?)
     """, subdomains)
-
-    sample_invoices_data = [
-        ("Clínica Dental Brunca S.A.", "3101754321", "facturacion@clinicabrunca.cr", "8512010000000", "Suscripción Mensual AuraFlow Salud + Bot Citas WhatsApp 24/7", 1, 45000.0, 4.0, "CRC", "Factura Electrónica"),
-        ("Supermercado & Agro Zona Sur", "3102698114", "admin@agrozona.cr", "8314300000000", "Licencia ERP POS + Facturación Electrónica Hacienda CR v4.4", 1, 68000.0, 13.0, "CRC", "Factura Electrónica"),
-        ("Distribuidora Café Chirripó", "109840552", "ventas@cafechirripo.cr", "8313100000000", "Implementación AuraFlow Builder + CRM Kanban & Club de Puntos", 1, 95000.0, 13.0, "CRC", "Tiquete Electrónico"),
-    ]
-
-    for idx, (nom, ced, cor, cabys, desc, cant, precio, iva, mon, tdoc) in enumerate(sample_invoices_data, start=1):
-        claves = generate_clave_50_digitos(cedula="3101849201", tipo_doc="01" if "Factura" in tdoc else "04", consecutivo_num=1040 + idx)
-        sub = round(cant * precio, 2)
-        m_iva = round(sub * (iva / 100.0), 2)
-        tot = round(sub + m_iva, 2)
-        xml_str = generate_xml_v44(claves["clave_50"], claves["consecutivo_20"], nom, ced, cabys, desc, cant, precio, iva, mon)
-        cursor.execute("""
-            INSERT INTO facturas_cr (
-                clave_50, consecutivo_20, tipo_doc, cliente_nombre, cliente_cedula, cliente_correo,
-                cabys_codigo, descripcion, cantidad, precio_unitario, tarifa_iva, moneda,
-                subtotal, monto_iva, total, estado_hacienda, xml_payload, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACEPTADO · HACIENDA CR v4.4', ?, ?)
-        """, (
-            claves["clave_50"], claves["consecutivo_20"], tdoc, nom, ced, cor,
-            cabys, desc, cant, precio, iva, mon, sub, m_iva, tot, xml_str, now
-        ))
 
     workflows = [
         (
@@ -535,117 +510,8 @@ def _seed_initial_data(cursor: sqlite3.Cursor) -> None:
     ]
 
     cursor.executemany("""
-        INSERT INTO workflows (
+        INSERT OR IGNORE INTO workflows (
             name, category, description, trigger_type, nodes_json,
             status, avg_duration_ms, success_rate, runs_count, time_saved_hrs, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, workflows)
-
-    executions = [
-        (
-            1,
-            "WaBot IA 24/7 + Emisión Automática Factura CR v4.4",
-            "success",
-            258,
-            "Factura v4.4 Emitida · Clave 506... · Clínica Dental Brunca (₡46,800)",
-            json.dumps([
-                {"node": "WhatsApp Gateway 24/7", "status": "ok", "ms": 14, "output": "Mensaje recibido de +506 8742-1900: 'Confirmar pago y enviar factura'"},
-                {"node": "AuraFlow Builder IA Agent", "status": "ok", "ms": 62, "output": "Cédula Jurídica 3-101-754321 validada · CABYS 8512010000000"},
-                {"node": "Motor Factura CR v4.4", "status": "ok", "ms": 84, "output": "Clave 50 dígitos generada y XML v4.4 firmado"},
-                {"node": "Ministerio de Hacienda API", "status": "ok", "ms": 72, "output": "Estado Hacienda: ACEPTADO (MH-DGT-RES-0027-2024)"},
-                {"node": "Entrega PDF/XML + Puntos Lealtad", "status": "ok", "ms": 26, "output": "Comprobante enviado por WhatsApp y +45 pts acreditados"}
-            ]),
-            now
-        ),
-        (
-            3,
-            "AuraFlow ID Cloud SSO & Verificación 6 Dígitos",
-            "success",
-            168,
-            "SSO Login Verificado · santiago@auraflowtech.lat [16 Nodos Activos]",
-            json.dumps([
-                {"node": "Solicitud Acceso SSO", "status": "ok", "ms": 12, "output": "Origen: panel.auraflowtech.lat · TLS 1.3"},
-                {"node": "MongoDB Identity Lookup", "status": "ok", "ms": 44, "output": "Rol: SuperAdmin · Ing. Santiago Delgado Leiva"},
-                {"node": "Generador OTP 6 Dígitos", "status": "ok", "ms": 68, "output": "Código de 6 dígitos enviado vía support@auraflowtech.lat"},
-                {"node": "Sesión Global TLS 1.3", "status": "ok", "ms": 44, "output": "Token SSO multi-dominio emitido correctamente"}
-            ]),
-            now
-        )
-    ]
-
-    cursor.executemany("""
-        INSERT INTO executions (
-            workflow_id, workflow_name, status, duration_ms, payload_summary, steps_log_json, executed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, executions)
-
-    leads = [
-        (
-            "Dr. Esteban Mora",
-            "emora@clinicasanisi.cr",
-            "+506 8821-4500",
-            "Centro Médico Pérez Zeledón",
-            "Clínicas & Salud CR",
-            "Plan PYME Pro (WaBot IA + Factura CR v4.4)",
-            "₡65,000 - ₡120,000 / mes",
-            "Automatizar citas por WhatsApp 24/7 y emitir factura electrónica v4.4 con IVA 4% para pacientes.",
-            4800,
-            "calificado_ia",
-            now
-        ),
-        (
-            "Laura Jiménez Vindas",
-            "ljimenez@ferreteriasur.cr",
-            "+506 8390-1122",
-            "Ferretería & Materiales El Sur",
-            "PYME / Comercio CR",
-            "Plan Ecosistema Cloud Completo",
-            "₡120,000 - ₡250,000 / mes",
-            "Conectar catálogo de 3,500 artículos con CABYS, POS en tienda y cotizador automático por WhatsApp.",
-            9200,
-            "en_sandbox",
-            now
-        ),
-        (
-            "Andrés Solís Quesada",
-            "asolis@logisticabrunca.cr",
-            "+506 8510-9988",
-            "Logística & Seguridad Brunca",
-            "Logística & Flotas",
-            "AuraFlow PTT Radio + ERP Factura v4.4",
-            "₡95,000 / mes",
-            "Radio PTT táctico con radar GPS para 18 unidades en Zona Sur y facturación mensual automatizada.",
-            6400,
-            "cerrado_v44",
-            now
-        ),
-        (
-            "Mariela Castro",
-            "mcastro@boutiqueosa.cr",
-            "+506 8944-3311",
-            "Boutique & Café Bahía Osa",
-            "Comercio & Lealtad",
-            "Plan Emprendedor CR v4.4",
-            "₡35,000 - ₡65,000 / mes",
-            "Tiquete electrónico v4.4 rápido desde el celular y tarjeta digital de puntos para clientes frecuentes.",
-            3100,
-            "nuevo_whatsapp",
-            now
-        )
-    ]
-
-    cursor.executemany("""
-        INSERT INTO leads (
-            name, email, phone, company, sector, plan_interest, monthly_budget, automation_goal, estimated_roi_usd, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, leads)
-
-    loyalty = [
-        ("Valeria Navarro", "+506 8711-2233", 420, "Plata", 210000, now),
-        ("Roberto Hidalgo", "+506 8844-5566", 1150, "Oro", 575000, now),
-        ("Grettel Araya", "+506 8322-9900", 2650, "Diamante", 1325000, now),
-    ]
-    cursor.executemany("""
-        INSERT INTO loyalty_members (member_name, phone, points, tier, total_purchases_crc, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, loyalty)

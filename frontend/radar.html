@@ -1,182 +1,271 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AuraFlow CyberRadar — Mapa Vivo de Amenazas SSH</title>
-  <meta name="theme-color" content="#050814">
+  <title>Radar de Visitantes en Vivo — AuraFlow Tech</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
   <style>
-    body { background: #050814; }
-    #map { height: 460px; width: 100%; border-radius: 1rem; border: 1px solid rgba(34, 211, 238, 0.25); }
-    .leaflet-container { background: #090d1a; }
-    .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(75%); }
-    .leaflet-control-layers {
-      background: rgba(15, 23, 42, 0.92) !important;
-      color: #e2e8f0 !important;
-      border: 1px solid rgba(34, 211, 238, 0.3) !important;
-      border-radius: 0.75rem !important;
+    body { font-family: 'Inter', sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    @keyframes pulse-radar {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(0, 247, 255, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(0, 247, 255, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(0, 247, 255, 0); }
     }
-    @keyframes pulseRing {
-      0% { transform: scale(0.8); opacity: 0.9; }
-      100% { transform: scale(2.2); opacity: 0; }
-    }
+    .radar-pulse { animation: pulse-radar 2s infinite; }
   </style>
 </head>
-<body class="text-slate-200 antialiased min-h-screen flex flex-col">
-  <header class="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md sticky top-0 z-30">
-    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-cyan-500 selection:text-black">
+
+  <!-- Header -->
+  <header class="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur sticky top-0 z-50 px-4 py-3 sm:px-8">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
       <div class="flex items-center gap-3">
-        <a href="/" class="text-xs font-semibold text-cyan-400 hover:text-cyan-300 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">← AuraFlow Tech</a>
-        <h1 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-          <span class="inline-block w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
-          CyberRadar — Mapa Vivo de Ciberataques (Fail2ban)
-        </h1>
+        <div class="w-3.5 h-3.5 rounded-full bg-cyan-400 radar-pulse"></div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            AuraFlow Radar <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">LIVE 24/7</span>
+          </h1>
+          <p class="text-xs text-slate-400">Telemetría de visitantes en tiempo real · <code class="mono text-cyan-300">auraflowtech.lat</code></p>
+        </div>
       </div>
-      <div class="flex items-center gap-2">
-        <span id="lastUpdate" class="text-xs text-slate-400 hidden sm:inline">Actualizando...</span>
-        <button onclick="loadRadar()" class="text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 px-3 py-1.5 rounded-lg">🔄 Actualizar</button>
+      <div class="flex items-center gap-3">
+        <a href="/" class="text-xs text-slate-400 hover:text-white transition-colors">← Volver al Portal</a>
+        <a href="https://wa.me/50689418680" target="_blank" class="px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold border border-emerald-500/20 transition-all flex items-center gap-1.5">
+          <span>💬 Alertas WhatsApp</span>
+        </a>
       </div>
     </div>
   </header>
 
-  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6 space-y-6">
-    <section class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-      <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
-        <p class="text-xs text-slate-400 uppercase tracking-wider">Intentos Fallidos</p>
-        <p id="statFailed" class="text-2xl sm:text-3xl font-bold text-amber-400 mt-1">—</p>
-      </div>
-      <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
-        <p class="text-xs text-slate-400 uppercase tracking-wider">Total Baneados</p>
-        <p id="statTotalBanned" class="text-2xl sm:text-3xl font-bold text-rose-400 mt-1">—</p>
-      </div>
-      <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
-        <p class="text-xs text-slate-400 uppercase tracking-wider">Bloqueos Activos</p>
-        <p id="statCurrentBanned" class="text-2xl sm:text-3xl font-bold text-cyan-400 mt-1">—</p>
-      </div>
-      <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
-        <p class="text-xs text-slate-400 uppercase tracking-wider">Países Detectados</p>
-        <p id="statCountries" class="text-2xl sm:text-3xl font-bold text-emerald-400 mt-1">—</p>
-      </div>
-    </section>
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 sm:px-8 space-y-6">
 
-    <section class="grid lg:grid-cols-3 gap-6">
-      <div class="lg:col-span-2">
-        <div id="map"></div>
+    <!-- KPI Cards -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
+        <span class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Visitas Hoy</span>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpiToday" class="text-2xl sm:text-3xl font-extrabold text-cyan-400 mono">--</span>
+          <span class="text-xs text-emerald-400 font-semibold">● Activo</span>
+        </div>
       </div>
-      <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-col max-h-[460px]">
-        <h2 class="text-sm font-bold text-white mb-3">🛡️ Últimas IPs Bloqueadas</h2>
-        <div id="attackList" class="space-y-2 overflow-y-auto pr-1 text-xs flex-1"></div>
+
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
+        <span class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Total Histórico</span>
+        <div class="mt-2">
+          <span id="kpiTotal" class="text-2xl sm:text-3xl font-extrabold text-white mono">--</span>
+        </div>
       </div>
-    </section>
+
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
+        <span class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Móvil vs Escritorio</span>
+        <div class="mt-2">
+          <span id="kpiDevices" class="text-sm sm:text-base font-bold text-indigo-300 mono">Calculando...</span>
+        </div>
+      </div>
+
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
+        <span class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Canal de Notificación</span>
+        <div class="mt-2 text-xs text-slate-300 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span>WhatsApp: +506 8941-8680</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Feed Table -->
+    <div class="bg-slate-900/70 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
+      <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+            <span>📡 Flujo de Actividad en Directo</span>
+            <span id="updateTimer" class="text-xs font-normal text-slate-400">(actualizando en vivo...)</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">Captura no invasiva de eventos, clics comerciales y páginas vistas.</p>
+        </div>
+        <button id="btnRefresh" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors">
+          🔄 Forzar Actualización
+        </button>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs sm:text-sm">
+          <thead class="bg-slate-950/60 text-slate-400 uppercase text-[10px] tracking-wider border-b border-slate-800">
+            <tr>
+              <th class="py-3 px-4">Hora</th>
+              <th class="py-3 px-4">Visitante</th>
+              <th class="py-3 px-4">Acción / Clic</th>
+              <th class="py-3 px-4">Ubicación</th>
+              <th class="py-3 px-4">Dispositivo</th>
+              <th class="py-3 px-4">Ruta</th>
+            </tr>
+          </thead>
+          <tbody id="visitorsTbody" class="divide-y divide-slate-800/60 text-slate-300">
+            <tr>
+              <td colspan="6" class="text-center py-10 text-slate-500">Cargando telemetría del radar...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
   </main>
 
+  <!-- Lock Screen Overlay para Radar Privado -->
+  <div id="radarLockOverlay" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-xl p-4">
+    <div class="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl text-center">
+      <div class="w-16 h-16 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-3xl mx-auto shadow-inner">
+        🔒
+      </div>
+      <div class="space-y-2">
+        <h3 class="text-xl font-bold text-white">Radar Privado de Telemetría</h3>
+        <p class="text-xs text-slate-400">Esta consola contiene métricas y telemetría de visitantes en tiempo real reservada al administrador.</p>
+      </div>
+      <form onsubmit="handleRadarUnlock(event)" class="space-y-4">
+        <input type="password" id="radarPassInput" placeholder="Clave de Administrador..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 text-center" autofocus />
+        <p id="radarLockError" class="text-xs text-rose-400 hidden font-semibold">❌ Clave incorrecta. Acceso no autorizado.</p>
+        <div class="flex gap-2">
+          <a href="/" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition-colors flex items-center justify-center">
+            ← Volver al Portal
+          </a>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-slate-950 font-black text-xs transition-all shadow-md">
+            Desbloquear 🔓
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <footer class="border-t border-slate-800/80 py-4 text-center text-xs text-slate-500">
+    AuraFlow Radar Engine · Desarrollado por Ing. Santiago Delgado Leiva · Costa Rica 🇨🇷
+  </footer>
+
   <script>
-    const map = L.map('map', {
-      zoomControl: true,
-      minZoom: 2,
-      maxBounds: [[-85, -180], [85, 180]],
-      maxBoundsViscosity: 1.0
-    }).setView([25, 10], 2);
-    const osmDark = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 18,
-      noWrap: true,
-      className: 'osm-dark-tiles'
-    });
+    function getRadarAuth() {
+      return sessionStorage.getItem('aura_radar_key') || '';
+    }
 
-    const esriSatellite = L.layerGroup([
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-        attribution: '&copy; Esri, Maxar, Earthstar Geographics',
-        maxZoom: 18,
-        noWrap: true
-      }),
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 18,
-        noWrap: true
-      })
-    ]);
+    function checkAuthUI() {
+      const overlay = document.getElementById('radarLockOverlay');
+      const key = getRadarAuth();
+      if (!key) {
+        overlay.classList.remove('hidden');
+        document.getElementById('radarPassInput')?.focus();
+        return false;
+      }
+      overlay.classList.add('hidden');
+      return true;
+    }
 
-    const esriDarkGray = L.layerGroup([
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-        attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap',
-        maxZoom: 16,
-        noWrap: true
-      }),
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 16,
-        noWrap: true
-      })
-    ]);
-
-    osmDark.addTo(map);
-    L.control.layers({
-      'Oscuro Detallado (OSM)': osmDark,
-      'Satélite (Esri)': esriSatellite,
-      'Minimalista (Esri)': esriDarkGray
-    }, null, { position: 'topright' }).addTo(map);
-
-    const markersLayer = L.layerGroup().addTo(map);
-
-    async function loadRadar() {
+    async function handleRadarUnlock(e) {
+      e.preventDefault();
+      const input = document.getElementById('radarPassInput');
+      const err = document.getElementById('radarLockError');
+      const pass = (input?.value || '').trim();
+      
       try {
-        const resp = await fetch('/api/security-radar');
-        const data = await resp.json();
-        document.getElementById('statFailed').textContent = (data.total_failed ?? 0).toLocaleString();
-        document.getElementById('statTotalBanned').textContent = (data.total_banned ?? 0).toLocaleString();
-        document.getElementById('statCurrentBanned').textContent = (data.currently_banned ?? 0).toLocaleString();
-
-        const attacks = data.attacks || [];
-        const countries = new Set(attacks.map(a => a.country).filter(Boolean));
-        document.getElementById('statCountries').textContent = countries.size;
-        document.getElementById('lastUpdate').textContent = 'Actualizado: ' + new Date().toLocaleTimeString();
-
-        markersLayer.clearLayers();
-        const listEl = document.getElementById('attackList');
-        listEl.innerHTML = '';
-
-        for (const a of attacks) {
-          if (typeof a.lat === 'number' && typeof a.lon === 'number') {
-            const color = a.active ? '#f43f5e' : '#f59e0b';
-            const marker = L.circleMarker([a.lat, a.lon], {
-              radius: a.active ? 8 : 5,
-              color: color,
-              fillColor: color,
-              fillOpacity: a.active ? 0.75 : 0.45,
-              weight: 2
-            });
-            marker.bindPopup(
-              `<div style="color:#0f172a;font-size:12px;">
-                <strong>${a.ip}</strong> ${a.active ? '🔴 ACTIVO' : '🟡 HISTÓRICO'}<br>
-                ${a.city ? a.city + ', ' : ''}${a.country || 'Desconocido'}<br>
-                <em>${a.isp || ''}</em><br>
-                <small>${a.timestamp || ''}</small>
-              </div>`
-            );
-            marker.addTo(markersLayer);
-          }
-
-          const card = document.createElement('div');
-          card.className = 'p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/90 flex items-start justify-between gap-2';
-          card.innerHTML = `
-            <div>
-              <div class="font-mono font-semibold text-white">${a.ip} ${a.active ? '<span class="text-rose-400">●</span>' : ''}</div>
-              <div class="text-slate-400">${a.city ? a.city + ', ' : ''}${a.country || 'Desconocido'}</div>
-              <div class="text-slate-500 truncate max-w-[200px]">${a.isp || ''}</div>
-            </div>
-            <span class="text-[10px] text-slate-500 whitespace-nowrap">${(a.timestamp || '').slice(5, 16)}</span>
-          `;
-          listEl.appendChild(card);
+        const resp = await fetch('/api/visitors', {
+          headers: { 'x-admin-password': pass }
+        });
+        if (resp.ok) {
+          sessionStorage.setItem('aura_radar_key', pass);
+          document.getElementById('radarLockOverlay').classList.add('hidden');
+          err.classList.add('hidden');
+          fetchVisitors();
+        } else {
+          err.classList.remove('hidden');
+          if (input) { input.value = ''; input.focus(); }
         }
-      } catch (err) {
-        console.error('Error loading radar:', err);
+      } catch (ex) {
+        err.classList.remove('hidden');
       }
     }
 
-    loadRadar();
-    setInterval(loadRadar, 30000);
+    async function fetchVisitors() {
+      if (!checkAuthUI()) return;
+      try {
+        const resp = await fetch('/api/visitors', {
+          headers: { 'x-admin-password': getRadarAuth() }
+        });
+        if (resp.status === 401) {
+          sessionStorage.removeItem('aura_radar_key');
+          checkAuthUI();
+          return;
+        }
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data.ok) return;
+
+        document.getElementById('kpiToday').textContent = data.total_today || 0;
+        document.getElementById('kpiTotal').textContent = data.total_all || 0;
+
+        const visitors = data.visitors || [];
+        const tbody = document.getElementById('visitorsTbody');
+
+        if (visitors.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-slate-500">Sin visitas registradas hoy todavía.</td></tr>';
+          return;
+        }
+
+        let mobileCount = 0;
+        let desktopCount = 0;
+
+        tbody.innerHTML = visitors.map(v => {
+          const isMobile = (v.dispositivo || '').toLowerCase().includes('móvil') || (v.dispositivo || '').toLowerCase().includes('phone');
+          if (isMobile) mobileCount++; else desktopCount++;
+
+          const dateObj = new Date(v.created_at);
+          const timeStr = isNaN(dateObj.getTime()) ? v.created_at.slice(11, 19) : dateObj.toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+          const isKeyAction = /cotiz|chat|contacto|servicio|mapa|culto|factur|click|clic/i.test(v.accion || '');
+          const badgeColor = isKeyAction 
+            ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' 
+            : 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20';
+
+          return `
+            <tr class="hover:bg-slate-800/30 transition-colors">
+              <td class="py-3 px-4 mono text-slate-400 text-xs">${timeStr}</td>
+              <td class="py-3 px-4 font-semibold text-white">
+                <span class="mono text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">#${(v.visitor_hash || 'anon').slice(0, 6)}</span>
+              </td>
+              <td class="py-3 px-4">
+                <span class="inline-block text-xs px-2.5 py-1 rounded-full border ${badgeColor} font-medium">
+                  ${v.accion || 'Visita'}
+                </span>
+              </td>
+              <td class="py-3 px-4 text-slate-300">
+                <span>📍 ${v.ubicacion || 'Costa Rica'}</span>
+              </td>
+              <td class="py-3 px-4 text-slate-400 text-xs">
+                ${isMobile ? '📱' : '💻'} ${v.dispositivo || 'Desktop'} · <span class="text-slate-500">${v.navegador || 'Web'}</span>
+              </td>
+              <td class="py-3 px-4 mono text-xs text-sky-400">
+                ${v.ruta || '/'}
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        const totalDev = mobileCount + desktopCount;
+        if (totalDev > 0) {
+          const mPct = Math.round((mobileCount / totalDev) * 100);
+          const dPct = 100 - mPct;
+          document.getElementById('kpiDevices').textContent = `📱 ${mPct}% / 💻 ${dPct}%`;
+        }
+
+      } catch (err) {
+        console.warn('Error fetching visitors:', err);
+      }
+    }
+
+    fetchVisitors();
+    setInterval(fetchVisitors, 4000);
+    document.getElementById('btnRefresh').addEventListener('click', fetchVisitors);
   </script>
+  <!-- AuraFlow Cookies Consent, Lead Capture & Protection -->
+  <script src="/cookies-guard.js"></script>
 </body>
 </html>

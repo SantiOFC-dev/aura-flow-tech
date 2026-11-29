@@ -24,10 +24,13 @@ import re
 import sqlite3
 import string
 import subprocess
+import hashlib
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 from http.server import HTTPServer, ThreadingHTTPServer, SimpleHTTPRequestHandler
+from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
 from database import (
@@ -41,6 +44,126 @@ import apps_api
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GEOIP_CACHE: dict[str, dict[str, Any]] = {}
+RECENT_NOTIFIED_VISITORS: dict[str, float] = {}
+
+
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.environ.get("OWNER_CHAT_ID", "8934877782")
+
+
+def notify_telegram(text: str) -> bool:
+    try:
+        payload = json.dumps({
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": text,
+            "parse_mode": "Markdown",
+            "disable_web_page_preview": True,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+NOTIFY_WHATSAPP_ENABLED = False
+
+
+def notify_whatsapp_owner(text: str) -> bool:
+    if not NOTIFY_WHATSAPP_ENABLED:
+        return False
+    try:
+        payload = json.dumps({
+            "jid": "50689418680@s.whatsapp.net",
+            "text": text,
+            "isAssistant": False,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "http://127.0.0.1:8001/api/chat/send",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def record_auraflow_visit(
+    ip: str, ua: str, ruta: str = "/", fuente: str = "directo", accion: str = "Visita a la Portada", extra_device: str = ""
+) -> dict[str, Any]:
+    clean_ip = ip.strip()
+    if clean_ip.startswith("::ffff:"):
+        clean_ip = clean_ip[7:]
+    visitor_hash = hashlib.sha256(f"{clean_ip}|{ua}".encode("utf-8")).hexdigest()[:16]
+
+    # Parse simple UA
+    ua_lower = ua.lower()
+    dispositivo = "Móvil (Smartphone)" if any(k in ua_lower for k in ["iphone", "android", "mobile"]) else "Escritorio / Laptop"
+    if "ipad" in ua_lower or "tablet" in ua_lower:
+        dispositivo = "Tablet"
+    if extra_device:
+        dispositivo = f"{dispositivo} [{extra_device[:40]}]"
+
+    navegador = "Chrome"
+    if "firefox" in ua_lower:
+        navegador = "Firefox"
+    elif "safari" in ua_lower and "chrome" not in ua_lower:
+        navegador = "Safari"
+    elif "edg" in ua_lower:
+        navegador = "Edge"
+    elif "opera" in ua_lower or "opr" in ua_lower:
+        navegador = "Opera"
+
+    geo = lookup_geoip(clean_ip)
+    ubicacion = f"{geo.get('city', '')}, {geo.get('country', '')}".strip(", ") or "Costa Rica / Web"
+    created_at = datetime.now().isoformat()
+
+    try:
+        conn = get_connection()
+        conn.execute(
+            """INSERT INTO visitas_auraflow
+               (visitor_hash, ip, ruta, fuente, dispositivo, navegador, ubicacion, accion, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (visitor_hash, clean_ip, ruta[:120], fuente[:80], dispositivo[:80], navegador[:40], ubicacion[:80], accion[:160], created_at),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as err:
+        pass
+
+    # Telegram Alert Triggering
+    now_ts = datetime.now().timestamp()
+    last_ts = RECENT_NOTIFIED_VISITORS.get(visitor_hash, 0)
+    is_key_action = any(k in accion.lower() for k in ["cotiz", "chat", "contacto", "servicio", "factur", "click", "clic"])
+    if (now_ts - last_ts > 900) or is_key_action:
+        RECENT_NOTIFIED_VISITORS[visitor_hash] = now_ts
+        who = f"Visitante #{visitor_hash[:6]}"
+        isp_txt = f" ({geo.get('isp')})" if geo.get("isp") else ""
+        tg_msg = (
+            f"⚡ *Radar AuraFlow Tech*\n"
+            f"👤 *Quién:* {who}\n"
+            f"⚡ *Acción:* {accion}\n"
+            f"📄 *Ruta:* {ruta}\n"
+            f"📱 *Dispositivo:* {dispositivo} · {navegador}\n"
+            f"📍 *Ubicación:* {ubicacion}{isp_txt}\n"
+            f"🌐 *IP:* `{clean_ip}`"
+        )
+        notify_telegram(tg_msg)
+
+    return {
+        "ok": True,
+        "visitor_hash": visitor_hash,
+        "ip": clean_ip,
+        "ubicacion": ubicacion,
+        "dispositivo": dispositivo,
+    }
 
 
 def lookup_geoip(ip: str) -> dict[str, Any]:
@@ -124,7 +247,7 @@ def get_security_radar_data() -> dict[str, Any]:
     }
 FRONTEND_DIR = os.path.join(ROOT_DIR, "frontend")
 CRM_DB_PATH = os.path.join(ROOT_DIR, "backend", "prospectos.db")
-CRM_ADMIN_PASS = "YOUR_ADMIN_PASSWORD"
+CRM_ADMIN_PASS = "Santi1410Mela"
 
 
 def get_crm_conn() -> sqlite3.Connection:
@@ -158,6 +281,284 @@ def get_crm_conn() -> sqlite3.Connection:
     )
     conn.commit()
     return conn
+
+
+def record_visitor_lead(contacto: str, nombre: str = "Visitante Web", fuente: str = "Ventana Cookies", interes: str = "") -> dict:
+    contacto = (contacto or "").strip()
+    nombre = (nombre or "").strip() or "Visitante Web"
+    fuente = (fuente or "").strip() or "Ventana Cookies"
+    interes = (interes or "").strip() or "Novedades & Asesoría IA"
+
+    if not contacto or len(contacto) < 3:
+        return {"ok": False, "error": "Por favor ingresa un correo o WhatsApp válido."}
+
+    # 1. prospectos.db
+    try:
+        conn = get_crm_conn()
+        conn.execute(
+            "INSERT INTO prospectos (nombre, contacto, servicio, detalle, estado) VALUES (?, ?, ?, ?, 'pendiente')",
+            (nombre, contacto, f"Lead Web ({fuente})", f"Interés: {interes}"),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f"[Error prospectos.db]: {e}")
+
+    # 2. auraflow.db (leads)
+    try:
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        aconn = get_connection()
+        is_email = "@" in contacto
+        email_val = contacto if is_email else f"{re.sub(r'[^0-9]', '', contacto)}@whatsapp.lead"
+        phone_val = contacto if not is_email else "+506 8888-0000"
+        aconn.execute("""
+            INSERT INTO leads (
+                name, email, phone, company, sector, plan_interest, monthly_budget, automation_goal, estimated_roi_usd, status, created_at
+            ) VALUES (?, ?, ?, 'Visitante Web', 'Web Traffic', ?, 'Por definir', ?, 2400, 'nuevo_web', ?)
+        """, (nombre, email_val, phone_val, interes, f"Registrado desde {fuente}", now_str))
+        aconn.commit()
+        aconn.close()
+    except Exception as e:
+        print(f"[Error auraflow.db]: {e}")
+
+    # 3. support_agent.db (campaign_leads)
+    if "@" in contacto:
+        try:
+            sconn = sqlite3.connect('/root/auraflow-support-agent/support_agent.db')
+            sconn.execute(
+                "INSERT OR IGNORE INTO campaign_leads (email, name, company, city, status) VALUES (?, ?, 'AuraFlow Web Visitor', 'Costa Rica', 'pending')",
+                (contacto, nombre)
+            )
+            sconn.commit()
+            sconn.close()
+        except Exception as e:
+            print(f"[Error support_agent.db]: {e}")
+
+    # 4. Telegram Alert
+    try:
+        tg_msg = (
+            f"🎯 *Nuevo Contacto de Visitante Web*\n\n"
+            f"👤 *Nombre:* {nombre}\n"
+            f"📬 *Contacto:* {contacto}\n"
+            f"🏷️ *Origen:* {fuente}\n"
+            f"💡 *Interés:* {interes}\n"
+            f"🌐 *Sitio:* auraflowtech.lat"
+        )
+        tg_payload = json.dumps({
+            "chat_id": "8934877782",
+            "text": tg_msg,
+            "parse_mode": "Markdown",
+        }).encode("utf-8")
+        tg_req = urllib.request.Request(
+            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+            data=tg_payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(tg_req, timeout=6):
+            pass
+    except Exception:
+        pass
+
+    # Disparar envío automático de materiales y bienvenida (Email / WhatsApp)
+    try:
+        threading.Thread(target=send_welcome_materials_worker, args=(contacto, nombre), daemon=True).start()
+    except Exception as e:
+        print(f"[Error Thread Dispatcher]: {e}")
+
+    return {"ok": True, "message": "¡Excelente! Tu contacto ha sido registrado con éxito. Te mantendremos informado."}
+
+
+def send_welcome_materials_worker(contacto: str, nombre: str = "Visitante Web") -> None:
+    contacto = (contacto or "").strip()
+    nombre = (nombre or "").strip() or "Visitante Web"
+
+    # 1. Si es correo electrónico -> Envío de portafolio y acceso en HTML profesional
+    if "@" in contacto:
+        try:
+            import smtplib
+            from email.mime.multipart import MIMEMultipart
+            from email.mime.text import MIMEText
+            from email.utils import formataddr, make_msgid
+
+            smtp_user = "support@auraflowtech.lat"
+            smtp_pass = os.environ.get("ADMIN_SMTP_PASS", "")
+            smtp_host = "mail.spacemail.com"
+            smtp_port = 465
+
+            subject = "⚡ ¡Bienvenido a AuraFlow Tech! — Soluciones en Software, IA & Facturación v4.4"
+
+            plain_body = f"""Estimado/a {nombre},
+
+Es un gusto saludarle. Agradecemos su registro en nuestro portal oficial https://auraflowtech.lat.
+
+En AuraFlow Tech, plataforma fundada y dirigida por el Ing. Santiago Delgado Leiva en Pérez Zeledón, Costa Rica, ponemos a su disposición nuestras soluciones de tecnología:
+
+1. Facturación Electrónica v4.4 Costa Rica:
+   - Cumplimiento 100% con el Ministerio de Hacienda.
+   - Clave numérica de 50 dígitos, código QR, XML firmado y reenvío automatizado de comprobantes.
+
+2. Bots de WhatsApp con Inteligencia Artificial 24/7 (AuraFlow Bot):
+   - Atención al cliente automatizada, catálogo de productos interactivo y captura de pedidos.
+
+3. Software Cloud a Medida & Sistemas POS:
+   - Control de inventarios, reportes de caja y sistemas adaptables a su comercio.
+
+4. Redes, VPNs y Soporte ISP:
+   - Configuración de routers MikroTik, Ruijie y servidores dedicados de alta disponibilidad.
+
+🎁 CONSULTORÍA TÉCNICA GRATUITA (15 MINUTOS):
+Si desea evaluar cómo implementar estas herramientas en su negocio o recibir una demostración personalizada, puede agendar directamente una reunión virtual con nuestro fundador aquí:
+👉 https://cal.com/santidelgados
+
+Quedamos a su entera disposición.
+
+Atentamente,
+Ing. Santiago Delgado Leiva — Fundador & Desarrollador Principal
+AuraFlow Tech · Pérez Zeledón, San José, Costa Rica
+support@auraflowtech.lat | WhatsApp: +506 8941-8680
+https://auraflowtech.lat
+"""
+
+            html_body = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {{ font-family: 'Segoe UI', Arial, sans-serif; background-color: #020617; color: #f1f5f9; margin: 0; padding: 20px; }}
+    .container {{ max-width: 620px; margin: 0 auto; background: #0f172a; border: 1px solid rgba(56,189,248,0.3); border-radius: 20px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.7); }}
+    .header {{ background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); padding: 30px 24px; text-align: center; }}
+    .header h1 {{ margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }}
+    .header p {{ margin: 6px 0 0 0; color: #e0f2fe; font-size: 13px; }}
+    .content {{ padding: 28px 24px; font-size: 14px; line-height: 1.6; color: #cbd5e1; }}
+    .card {{ background: rgba(2,6,23,0.7); border: 1px solid #1e293b; border-radius: 14px; padding: 14px 18px; margin-bottom: 12px; }}
+    .card strong {{ color: #38bdf8; font-size: 15px; display: block; margin-bottom: 4px; }}
+    .btn {{ display: inline-block; background: linear-gradient(135deg, #00f0ff 0%, #0284c7 100%); color: #020617 !important; text-decoration: none; font-weight: 800; font-size: 14px; padding: 12px 28px; border-radius: 12px; margin: 18px 0; }}
+    .footer {{ background: #020617; padding: 20px 24px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #1e293b; }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <img src="https://auraflowtech.lat/avatar-animated.gif" style="width: 64px; height: 64px; border-radius: 50%; display: block; margin: 0 auto 10px auto; border: 2px solid rgba(255,255,255,0.4);" alt="AuraFlow Tech" />
+      <h1>⚡ AuraFlow Tech</h1>
+      <p>Ingeniería de Software · Inteligencia Artificial · Facturación Electrónica v4.4</p>
+    </div>
+    <div class="content">
+      <p>Estimado/a <strong>{nombre}</strong>,</p>
+      <p>Es un gusto saludarle. Agradecemos su registro en nuestro portal oficial. Ponemos a su entera disposición nuestras soluciones tecnológicas diseñadas en Costa Rica:</p>
+      
+      <div class="card">
+        <strong>⚡ 1. Facturación Electrónica v4.4 (Hacienda CR)</strong>
+        Emisión en vivo, clave numérica de 50 dígitos, código QR oficial, XML firmado y entrega automatizada de comprobantes.
+      </div>
+      
+      <div class="card">
+        <strong>🤖 2. Bots de WhatsApp con IA 24/7</strong>
+        Asistentes conversacionales inteligentes con catálogo interactivo, captura de pedidos y atención al cliente inmediata.
+      </div>
+
+      <div class="card">
+        <strong>💻 3. Software Cloud a Medida &amp; Sistemas POS</strong>
+        Plataformas administrativas, control de inventario y puntos de venta adaptados a su comercio.
+      </div>
+
+      <div class="card">
+        <strong>🌐 4. Redes, VPNs y Soporte Técnico ISP</strong>
+        Configuración de alta disponibilidad con MikroTik, Ruijie y servidores dedicados.
+      </div>
+
+      <div style="text-align: center; margin-top: 24px;">
+        <p style="margin-bottom: 8px; color: #f8fafc; font-weight: 700;">🎁 ¿Desea una demostración o asesoría sin costo para su proyecto?</p>
+        <a href="https://cal.com/santidelgados" class="btn">Agendar Asesoría Gratuita (15 min) 📅</a>
+      </div>
+
+      <p style="margin-top: 20px; font-size: 13px; color: #94a3b8;">
+        También puede escribirnos directamente por WhatsApp al <strong style="color: #38bdf8;">+506 8941-8680</strong> o responder a este mismo correo.
+      </p>
+    </div>
+    <div class="footer">
+      <img src="https://auraflowtech.lat/avatar-santiago-animated.gif" style="width: 48px; height: 48px; border-radius: 50%; display: block; margin: 0 auto 8px auto; border: 2px solid #38bdf8;" alt="Ing. Santiago Delgado" />
+      <strong>AuraFlow Tech</strong> · Pérez Zeledón, San José, Costa Rica<br>
+      Ing. Santiago Delgado Leiva · <a href="https://auraflowtech.lat" style="color: #38bdf8; text-decoration: none;">auraflowtech.lat</a>
+    </div>
+  </div>
+</body>
+</html>
+"""
+
+            msg = MIMEMultipart("mixed")
+            msg["From"] = formataddr(("Ing. Santiago Delgado — AuraFlow Tech", smtp_user))
+            msg["To"] = contacto
+            msg["Subject"] = subject
+            msg["Date"] = datetime.now().strftime("%a, %d %b %Y %H:%M:%S +0000")
+            msg["Message-ID"] = make_msgid(domain="auraflowtech.lat")
+
+            alt_part = MIMEMultipart("alternative")
+            alt_part.attach(MIMEText(plain_body, "plain", "utf-8"))
+            alt_part.attach(MIMEText(html_body, "html", "utf-8"))
+            msg.attach(alt_part)
+
+            # Adjuntar tarjeta de contacto profesional con foto embebida
+            vcf_path = os.path.join(FRONTEND_DIR, "santiago-delgado.vcf")
+            if os.path.exists(vcf_path):
+                try:
+                    with open(vcf_path, "r", encoding="utf-8") as vf:
+                        vcf_part = MIMEText(vf.read(), "vcard", "utf-8")
+                        vcf_part.add_header("Content-Disposition", "attachment", filename="Santiago_Delgado_AuraFlow.vcf")
+                        msg.attach(vcf_part)
+                except Exception:
+                    pass
+
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as s:
+                s.login(smtp_user, smtp_pass)
+                s.send_message(msg)
+            print(f"[Dispatcher] Email de bienvenida enviado con éxito a {contacto}")
+        except Exception as err:
+            print(f"[Dispatcher Error Email]: {err}")
+
+    # 2. Si es número de teléfono / WhatsApp -> Envío de mensaje informativo
+    digits = re.sub(r'[^0-9]', '', contacto)
+    if len(digits) >= 8:
+        phone_norm = f"506{digits}" if len(digits) == 8 else digits
+        target_jid = f"{phone_norm}@s.whatsapp.net"
+
+        wa_text = (
+            f"⚡ *¡Bienvenido a AuraFlow Tech!* 🇨🇷\n\n"
+            f"Hola *{nombre}*, es un gusto saludarte. Recibimos tu contacto desde nuestro portal web (https://auraflowtech.lat).\n\n"
+            f"Soy el asistente del *Ing. Santiago Delgado Leiva*. Te comparto las soluciones que tenemos para impulsar tu negocio:\n\n"
+            f"1️⃣ *Facturación Electrónica v4.4 Costa Rica:*\n"
+            f"Sistema 100% homologado con Hacienda, clave 50 dígitos, QR, XML y comprobantes automáticos.\n\n"
+            f"2️⃣ *Bots de WhatsApp con IA 24/7:*\n"
+            f"Atención y ventas automatizadas, catálogo interactivo y respuestas inteligentes.\n\n"
+            f"3️⃣ *Software a Medida & Puntos de Venta (POS):*\n"
+            f"Control de inventario, facturación en caja y plataformas cloud seguras.\n\n"
+            f"4️⃣ *Redes, VPNs y Soporte ISP:*\n"
+            f"Infraestructura MikroTik, Ruijie y servidores dedicados.\n\n"
+            f"🎁 *¿Deseas una reunión o asesoría gratuita de 15 minutos?*\n"
+            f"Puedes reservar directamente en la agenda del Ing. Santiago Delgado aquí:\n"
+            f"👉 https://cal.com/santidelgados\n\n"
+            f"¿En qué área o proyecto te gustaría que te asesoremos?"
+        )
+
+        try:
+            wa_payload = json.dumps({
+                "jid": target_jid,
+                "text": wa_text,
+                "isAssistant": True
+            }).encode("utf-8")
+            wa_req = urllib.request.Request(
+                "http://127.0.0.1:8001/api/chat/send",
+                data=wa_payload,
+                headers={"Content-Type": "application/json"},
+                method="POST"
+            )
+            with urllib.request.urlopen(wa_req, timeout=8) as wa_resp:
+                print(f"[Dispatcher] WhatsApp enviado a {target_jid}: {wa_resp.status}")
+        except Exception as wa_err:
+            print(f"[Dispatcher Error WhatsApp]: {wa_err}")
+
+
 WABOT_ENGINE_URL = "http://127.0.0.1:8001"
 
 
@@ -403,6 +804,95 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(payload)
                 return
 
+        if path == "/manifest.json":
+            manifest_file = os.path.join(FRONTEND_DIR, "manifest.json")
+            if os.path.isfile(manifest_file):
+                with open(manifest_file, "rb") as fh:
+                    payload = fh.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+        # Smart Short Links para WhatsApp con auto-tracking en radar
+        if path.startswith("/wa"):
+            target = path.replace("/wa", "").strip("/").lower()
+            messages = {
+                "": "Hola Santiago, te contacto desde auraflowtech.lat",
+                "cotizar": "Hola Santiago, me interesa cotizar un sistema o desarrollo con AuraFlow Tech",
+                "bot": "Hola Santiago, me gustaría implementar un Bot de WhatsApp con IA para mi negocio",
+                "factura": "Hola Santiago, consulto por el Facturador Electrónico v4.4 de Hacienda Costa Rica",
+                "redes": "Hola Santiago, requiero soporte de redes o fibra óptica FTTH",
+            }
+            msg = messages.get(target, f"Hola Santiago, te contacto por {target or 'servicios'}")
+            # Registrar evento en radar
+            try:
+                raw_ip = self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0]
+                ua = self.headers.get("User-Agent", "")
+                record_auraflow_visit(raw_ip, ua, path, "link-corto", f"📲 Clic en Enlace Directo WhatsApp (/wa/{target or 'direct'})")
+            except Exception:
+                pass
+            encoded_msg = urllib.parse.quote(msg)
+            self.send_response(302)
+            self.send_header("Location", f"https://wa.me/50689418680?text={encoded_msg}")
+            self.end_headers()
+            return
+
+        if path == "/llms.txt":
+            llms_file = os.path.join(FRONTEND_DIR, "llms.txt")
+            if os.path.isfile(llms_file):
+                with open(llms_file, "rb") as fh:
+                    payload = fh.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+        if path in ("/radar", "/radar/", "/radar.html"):
+            radar_file = os.path.join(FRONTEND_DIR, "radar.html")
+            if os.path.isfile(radar_file):
+                with open(radar_file, "rb") as fh:
+                    payload = fh.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+        if path in ("/contacto", "/contacto/", "/contacto.html", "/card", "/card/"):
+            card_file = os.path.join(FRONTEND_DIR, "contacto.html")
+            if os.path.isfile(card_file):
+                with open(card_file, "rb") as fh:
+                    payload = fh.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+        if path in ("/api/vcard.vcf", "/contacto.vcf", "/santiago-delgado.vcf"):
+            vcf_file = os.path.join(FRONTEND_DIR, "santiago-delgado.vcf")
+            if os.path.isfile(vcf_file):
+                with open(vcf_file, "rb") as fh:
+                    payload = fh.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/vcard; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="Santiago_Delgado_AuraFlow.vcf"')
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
         if path in ("/tramite", "/tramite.html"):
             tramite_file = os.path.join(FRONTEND_DIR, "tramite.html")
             if os.path.isfile(tramite_file):
@@ -455,7 +945,13 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(payload)
                 return
 
-        if path in ("/privacidad", "/privacidad/", "/privacidad.html"):
+        if path in ("/support", "/support/", "/soporte", "/soporte/"):
+            self.send_response(302)
+            self.send_header("Location", "/#citas")
+            self.end_headers()
+            return
+
+        if path in ("/privacidad", "/privacidad/", "/privacidad.html", "/privacy", "/privacy/", "/terms", "/terms/", "/terminos", "/terminos/"):
             privacidad_file = os.path.join(FRONTEND_DIR, "privacidad.html")
             if os.path.isfile(privacidad_file):
                 with open(privacidad_file, "rb") as fh:
@@ -482,6 +978,13 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                 return
 
         if path == "/api/security-radar":
+            auth_pass = (self.headers.get("x-admin-password") or "").strip()
+            if not auth_pass and "?" in self.path:
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                auth_pass = q.get("auth", [""])[0]
+            if auth_pass != CRM_ADMIN_PASS:
+                self._send_json({"ok": False, "error": "Acceso privado a Radar restringido."}, status=401)
+                return
             data = get_security_radar_data()
             payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
@@ -610,7 +1113,7 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
 
             total_hours = round(float(row["total_hours_saved"]), 1)
             cost_saved_usd = int(total_hours * 28)
-            cost_saved_crc = cost_saved_usd * 515
+            cost_saved_crc = cost_saved_usd * 446
 
             self._send_json({
                 "total_workflows": row["total_workflows"],
@@ -691,7 +1194,7 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                     "parse_mode": "Markdown",
                 }).encode("utf-8")
                 tg_req = urllib.request.Request(
-                    "https://api.telegram.org/botYOUR_TELEGRAM_BOT_TOKEN/sendMessage",
+                    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                     data=tg_payload,
                     headers={"Content-Type": "application/json"},
                     method="POST",
@@ -1022,6 +1525,33 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
             self._send_json(res_data, status=status_code)
             return
 
+        if path == "/api/visitors":
+            auth_pass = (self.headers.get("x-admin-password") or "").strip()
+            if not auth_pass and "?" in self.path:
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                auth_pass = q.get("auth", [""])[0]
+            if auth_pass != CRM_ADMIN_PASS:
+                self._send_json({"ok": False, "error": "Acceso privado a Radar restringido."}, status=401)
+                return
+            conn = get_connection()
+            rows = conn.execute(
+                "SELECT id, visitor_hash, ip, ruta, fuente, dispositivo, navegador, ubicacion, accion, created_at FROM visitas_auraflow ORDER BY id DESC LIMIT 60"
+            ).fetchall()
+            today = datetime.now().strftime("%Y-%m-%d")
+            total_today = conn.execute(
+                "SELECT COUNT(*) FROM visitas_auraflow WHERE created_at LIKE ?", (f"{today}%",)
+            ).fetchone()[0]
+            total_all = conn.execute("SELECT COUNT(*) FROM visitas_auraflow").fetchone()[0]
+            conn.close()
+            visits_list = [dict(r) for r in rows]
+            self._send_json({
+                "ok": True,
+                "total_today": total_today,
+                "total_all": total_all,
+                "visitors": visits_list,
+            })
+            return
+
         return super().do_GET()
 
     def do_POST(self) -> None:
@@ -1039,6 +1569,17 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
         handled = apps_api.handle_post(path, body, self.headers)
         if handled is not None:
             self._send_json(handled[0], status=handled[1])
+            return
+
+        if path == "/api/track":
+            raw_ip = self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0]
+            ua = self.headers.get("User-Agent", "")
+            ruta = str(body.get("ruta") or "/").strip()
+            fuente = str(body.get("fuente") or "directo").strip()
+            accion = str(body.get("accion") or "Visita a la Portada").strip()
+            extra_device = str(body.get("extraDevice") or "").strip()
+            res = record_auraflow_visit(raw_ip, ua, ruta, fuente, accion, extra_device)
+            self._send_json(res)
             return
 
         if path == "/api/solicitar-servicio":
@@ -1073,7 +1614,7 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                     "parse_mode": "Markdown",
                 }).encode("utf-8")
                 tg_req = urllib.request.Request(
-                    "https://api.telegram.org/botYOUR_TELEGRAM_BOT_TOKEN/sendMessage",
+                    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                     data=tg_payload,
                     headers={"Content-Type": "application/json"},
                     method="POST",
@@ -1082,7 +1623,26 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                     pass
             except Exception:
                 pass
+            wa_msg = (
+                f"💼 *¡NUEVA SOLICITUD DE SERVICIO EN AURAFLOW TECH!*\n\n"
+                f"👤 *Cliente:* {nombre}\n"
+                f"📞 *Contacto:* {contacto}\n"
+                f"🛠️ *Servicio:* {servicio}\n"
+                f"📝 *Detalle:* {detalle or 'Sin detalle adicional'}\n"
+                f"🌐 Portal: https://auraflowtech.lat"
+            )
+            notify_whatsapp_owner(wa_msg)
             self._send_json({"ok": True, "message": "Solicitud enviada. Te contactaré muy pronto."})
+            return
+
+        if path in ("/api/visitor-contact", "/api/cookie-consent-lead"):
+            contacto = str(body.get("contacto") or body.get("email") or body.get("phone") or "").strip()[:140]
+            nombre = str(body.get("nombre") or body.get("name") or "Visitante Web").strip()[:80]
+            fuente = str(body.get("fuente") or body.get("source") or "Ventana Cookies").strip()[:60]
+            interes = str(body.get("interes") or body.get("interest") or "Novedades & Asesoría IA").strip()[:200]
+            
+            res = record_visitor_lead(contacto, nombre, fuente, interes)
+            self._send_json(res, status=200 if res.get("ok") else 400)
             return
 
         if path == "/api/servicios/chat":
@@ -1496,7 +2056,7 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
             monthly_saved_hours = round(((whatsapp_msgs_day * 30 * 3.5) + (facturas_month * 4.5)) / 60.0, 1)
             monthly_savings_crc = int(monthly_saved_hours * hourly_cost_crc)
             annual_savings_crc = monthly_savings_crc * 12
-            monthly_savings_usd = int(round(monthly_savings_crc / 515.0))
+            monthly_savings_usd = int(round(monthly_savings_crc / 446.0))
             annual_savings_usd = monthly_savings_usd * 12
 
             plan_cost_crc = 49500 if facturas_month <= 500 else 95000
@@ -1592,7 +2152,7 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                 msg.attach(MIMEText(text_body, "plain", "utf-8"))
                 msg.attach(MIMEText(html_body, "html", "utf-8"))
                 with smtplib.SMTP_SSL("mail.spacemail.com", 465, timeout=10) as smtp:
-                    smtp.login("support@auraflowtech.lat", "YOUR_SMTP_PASSWORD")
+                    smtp.login("support@auraflowtech.lat", os.environ.get("ADMIN_SMTP_PASS", ""))
                     smtp.sendmail("support@auraflowtech.lat", [email], msg.as_string())
                 email_sent = True
             except Exception as exc:

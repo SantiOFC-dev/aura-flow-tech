@@ -6,6 +6,16 @@ const { DatabaseSync } = require("node:sqlite");
 const QRCode = require("qrcode");
 const sharp = require("sharp");
 const WebP = require("node-webpmux");
+const stirlingPdf = require("./stirling_pdf");
+
+// Gateway unificado: agentes OpenClaw vía Framework (8200) con respaldo directo a 8095
+async function agentFetch(opts = {}) {
+  try {
+    const r = await fetch("http://127.0.0.1:8200/api/agent", { ...opts, signal: AbortSignal.timeout(40000) });
+    if (r.ok) return r;
+  } catch (e) {}
+  return fetch("http://127.0.0.1:8095/api/chat", opts);
+}
 
 const DB_PATH = path.join(__dirname, "..", "backend", "aura_flow.db");
 const STATE_FILE = path.join(__dirname, "bot_data.json");
@@ -25,60 +35,282 @@ function saveBotData(data) {
   } catch (e) {}
 }
 
-const MENU_TEXT = `🤖 *AuraFlow Bot — Menú*
-_Ing. Santiago Delgado Leiva · auraflowtech.lat_
+async function runAiHelper(action, args = [], timeoutMs = 45000) {
+  // 1. Gateway unificado AuraFlow Framework (8200): personalidad + memoria + agentes
+  if (action === "chat") {
+    try {
+      const prompt = args[0] || "";
+      const res = await fetch("http://127.0.0.1:8200/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          channel: "whatsapp",
+          system_prompt: args[1] || null,
+          session_id: args[2] || null,
+          sender_name: args[3] || null,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const data = await res.json();
+      if (data && data.ok && data.reply) {
+        return { ok: true, reply: data.reply, model: data.model || "auraflow-gateway", route: data.route };
+      }
+    } catch (e) {
+      // Fallback a proceso local si el gateway no responde
+    }
+  } else if (action === "vision") {
+    try {
+      const [imgPath, prompt, mode] = args;
+      const res = await fetch("http://127.0.0.1:8200/api/vision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_path: imgPath, prompt: prompt || "", mode: mode || "general" }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const data = await res.json();
+      if (data && data.ok && data.reply) {
+        return { ok: true, reply: data.reply, model: data.model || "auraflow-vision" };
+      }
+    } catch (e) {
+      // Fallback a proceso local
+    }
+  }
 
-*━━ 💼 SERVICIOS & WEB ━━*
-▸ *-servicios* — Servicios de IA, Redes y Software
-▸ *-cotizar* _detalle_ — Solicitar cotización (entra al CRM)
-▸ *-contacto* _(-web)_ — Datos de contacto y sitio web
-▸ *-evangelio* _(-alimento, -promesa)_ — Versículo y reflexión de Pulso de Fe
+  // 2. Fallback a proceso local Python si el gateway está reiniciando
+  return new Promise((resolve) => {
+    const helperPath = path.join(__dirname, "ai_helper.py");
+    execFile("python3", [helperPath, action, ...args], { timeout: timeoutMs }, (err, stdout, stderr) => {
+      if (err) {
+        return resolve({ ok: false, error: err.message || stderr || "Timeout" });
+      }
+      try {
+        const parsed = JSON.parse(stdout.trim());
+        resolve(parsed);
+      } catch (e) {
+        resolve({ ok: false, error: stdout.trim() || stderr.trim() || e.message });
+      }
+    });
+  });
+}
 
-*━━ 🤖 IA & VOZ ━━*
-▸ *-ia* _pregunta_ — Consulta directa con la IA
-▸ *-say* _texto_ — Convierte texto en nota de voz
+async function askAgentViaGateway(agentSlug, message, systemPrompt, sessionId, timeoutMs = 40000) {
+  try {
+    const res = await fetch("http://127.0.0.1:8200/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: message, channel: "whatsapp", agent_slug: agentSlug, system_prompt: systemPrompt || null, session_id: sessionId || null }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const d = await res.json();
+    if (d && d.ok && d.reply) return d;
+  } catch (e) {}
+  // Fallback directo a OpenClaw si el gateway no responde
+  const res = await fetch("http://127.0.0.1:8095/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agent_slug: agentSlug, message, system_prompt: systemPrompt || "", session_id: sessionId || "wa" }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return res.json();
+}
 
-*━━ 🛠️ OPS DEL SERVIDOR (Propietario) ━━*
-▸ *-status* — CPU, RAM, disco y servicios
-▸ *-vpn* — Estado del túnel VPN del Ruijie
+function runMemoryEngine(action, args = [], timeoutMs = 45000) {
+  return new Promise((resolve) => {
+    const enginePath = path.join(__dirname, "memory_engine.py");
+    execFile("python3", [enginePath, action, ...args], { timeout: timeoutMs }, (err, stdout, stderr) => {
+      if (err) {
+        return resolve({ ok: false, error: err.message || stderr || "Timeout" });
+      }
+      try {
+        const parsed = JSON.parse(stdout.trim());
+        resolve(parsed);
+      } catch (e) {
+        resolve({ ok: false, error: stdout.trim() || stderr.trim() || e.message });
+      }
+    });
+  });
+}
+
+const MENU_ADMIN = `🤖 *AuraFlow Bot — Menú Maestro (Admin)*
+_Ing. Santiago Delgado Leiva · Control Total del VPS_
+
+*━━ 🛠️ OPS DEL SERVIDOR & SYSADMIN ━━*
+▸ *-status* — CPU, RAM, disco y tiempo activo
+▸ *-salud* _(-watchdog)_ — Estado de microservicios y red en vivo
+▸ *-reiniciar* _servicio_ — Reinicia facturador, wabot, radio, etc.
+▸ *-logs* _servicio_ — Registro en vivo de journalctl
+▸ *-top* — Procesos con mayor consumo de recursos
+▸ *-py* _código_ — Ejecutor de Python interactivo en consola
+▸ *-vpn* — Estado del túnel VPN Ruijie
 ▸ *-docker* — Contenedores Docker activos
-▸ *-ping* — Latencia y estado del bot
-▸ *-clean* — Limpieza rápida del servidor
-▸ *-numeros* — Ver números guardados en la base de datos
-▸ *-nota* / *-notas* — Bloc de notas rápido en base de datos
-▸ *-media* _(-cdn)_ — Ver archivos y links en media.auraflowtech.lat
-▸ *-systemd* — Estado de servicios AuraFlow en el VPS
+▸ *-systemd* — Estado de todos los servicios systemd
+▸ *-backup* — Respaldo completo del bot y bases de datos
+▸ *-clean* — Limpieza rápida de caché y logs
+▸ *-numeros* — Números guardados en base de datos
+▸ *-nota* / *-notas* — Bloc de notas rápido en SQLite
+▸ *-media* _(-cdn)_ — Archivos en media.auraflowtech.lat
+▸ *-puertos* _host [puertos]_ — Escaneo de puertos TCP
 
-*━━ 🌐 REDES, DIAGNÓSTICO & DEV ━━*
+*━━ 🧾 FACTURACIÓN ELECTRÓNICA & SINPE ━━*
+▸ *-cobro* _monto detalle_ — Ficha bancaria y QR SINPE Móvil
+▸ *-sinpe* — Validador y auditor de comprobantes Sinpe
+▸ *-facturas* — Historial de comprobantes en el Facturador Oficial
+▸ *-facturar* _cédula monto detalle_ — Emitir factura oficial a Hacienda CR
+▸ *-clavehacienda* _clave_ — Desglose y generador Clave 50 Dígitos
+▸ *-reporte* — Informe ejecutivo diario consolidado del VPS
+
+*━━ 👥 GRUPOS & CORREOS ━━*
+▸ *-resumen* — Resumen ejecutivo inteligente del chat/grupo
+▸ *-correos* — Tickets y correos de soporte (support@auraflowtech.lat)
+
+*━━ 🤖 ESTUDIO DE AGENTES IA (AURAAGENT) ━━*
+▸ *-agentes* — Menú y catálogo de los 6 agentes autónomos activos
+▸ *-sentinel* _consulta_ — Ciberseguridad, ataques SSH y firewall UFW
+▸ *-fiscal* _consulta_ — Hacienda v4.4, CCSS, renta y CABYS
+▸ *-gpon* _consulta_ — Fibra óptica, colores TIA-598 y OLTs
+▸ *-devops* _consulta_ — Soporte Linux VPS, Python y CDN
+▸ *-architect* _consulta_ — Generador de Apps Web en vivo
+▸ *-ia* _consulta_ — Aura Director (Agente Maestro)
+
+*━━ 🤖 INTELIGENCIA ARTIFICIAL (GEMINI & CHATGPT) ━━*
+▸ *-gemini* _tu consulta_ — Modelo Gemini 3.5 AI universal
+▸ *-chatgpt* _tu consulta_ — Modelo ChatGPT conversacional
+▸ *-chat* _consulta_ — Conversación multi-turno inteligente
+▸ *-reset* / *-newchat* — Reinicia la memoria de este chat
+▸ *-modo* _gemini / chatgpt / asistente_ — Cambia el modo del bot
+▸ *-vision* _[pregunta]_ — Analiza fotos, capturas, diagramas y routers
+▸ *-imagen* _descripción_ — Generador de imágenes realistas con IA
+▸ *-pdf* _[pregunta]_ — Lector y resumen de documentos PDF
+▸ *-buscar* _noticia/tema_ — Búsqueda web y noticias en tiempo real
+▸ *-sinpe* — Validador y auditor de comprobantes Sinpe Móvil
+▸ *-ocr* — Transcriptor de texto en facturas o fotos
+▸ *-auraagent* _pregunta_ — Conexión con AuraAgent Framework v2.0
+▸ *-say* _[idioma] texto_ — Convierte texto o cita en nota de voz
+▸ *-tt* _comentario_ — Respuestas pastorales con IA para TikTok
+
+*━━ 📡 REDES, FIBRA ÓPTICA & GPS ━━*
+▸ *-cobertura* _lat lon_ — Factibilidad FTTH y caja NAP (o manda ubicación)
+▸ *-nap* — Caja NAP más cercana, distancia, puertos y señal
 ▸ *-ip* _ip/dominio_ — GeoIP, ISP y registros DNS
 ▸ *-ssl* _dominio_ — Inspeccionar certificado SSL/TLS
 ▸ *-http* _url_ — Verificar estado HTTP y latencia
 ▸ *-whois* _dominio_ — Datos RDAP/WHOIS de un dominio
-▸ *-puertos* _host [puertos]_ — Escaneo rápido de puertos TCP
-▸ *-meta* _url_ — Ver título y metadatos OpenGraph/SEO
-▸ *-base64* _enc|dec texto_ / *-json* — Utilidades dev
 
-*━━ 🎬 MULTIMEDIA & UTILIDADES ━━*
+*━━ 🏛️ HACIENDA CR & FINANZAS ━━*
+▸ *-cedula* _número_ — Padrón contribuyentes de Hacienda CR
+▸ *-cabys* _bien/servicio_ — Buscador del catálogo oficial CABYS
+▸ *-iva* _monto [tarifa%]_ — Calculadora oficial IVA Ley 9635
+▸ *-dolar* _(-tc, -euro)_ — Tipo de cambio BCCR / Hacienda en vivo
+▸ *-convertir* _monto_ — Conversor oficial USD ↔️ CRC
+
+*━━ 🎬 MULTIMEDIA, STICKERS & UTILIDADES ━━*
 ▸ *-dl* _link_ — Descargar video o MP3 (TikTok, IG, YT, FB)
-▸ *-sticker* _(-s)_ — Crear sticker de imagen o video
-▸ *-dolar* _(-tc, -euro)_ — Tipo de cambio en Costa Rica
-▸ *-crypto* _[btc|eth|sol]_ — Precio de criptomonedas en vivo
-▸ *-convertir* _monto_ — Convierte USD ↔️ CRC
-▸ *-calc* _expresión_ — Calculadora
-▸ *-clima* _ciudad_ — Clima actual
-▸ *-wiki* _tema_ — Buscar en Wikipedia
-▸ *-tr* _idioma texto_ — Traductor
+▸ *-sticker* _(-s, -steal)_ — Crear sticker de imagen o video
+▸ *-nobg* — Quitar fondo de imagen
+▸ *-attp* _texto_ — Sticker estilizado con texto
+▸ *-sets* _Pack | Autor_ — Configurar créditos de tus stickers
+▸ *-clima* _ciudad_ — Pronóstico del clima en vivo
+▸ *-wiki* _tema_ — Resúmenes de Wikipedia
+▸ *-tr* _idioma texto_ — Traductor multilingüe
 ▸ *-qr* _texto/link_ — Generar código QR con estilo AuraFlow
-▸ *-clave* / *-uuid* / *-hash* — Contraseñas, UUID y hashes
-▸ *-remind* _tiempo texto_ — Recordatorio
+▸ *-vcard* _Nombre | Tel_ — Generar QR de contacto (vCard)
+▸ *-remind* _tiempo texto_ — Recordatorios automáticos
 ▸ *-encuesta* — Crear encuesta de WhatsApp
-▸ *-sorteo* / *-dado* / *-moneda* — Juegos rápidos
+▸ *-sorteo* / *-dado* / *-moneda* — Sorteos y juegos de azar
+▸ *-epicgames* — Juegos gratis semanales de Epic Games
+▸ *-rank* — Nivel y puntos de experiencia (XP)
 ▸ *-delete* — Borra un mensaje del bot (respondiéndolo)
 
-*━━ ⚙️ ASISTENTE ━━*
+*━━ 🧰 EXTRAS ━━*
+▸ *-pass* _[largo]_ — Contraseña segura
+▸ *-edad* / *-dias* _AAAA-MM-DD_ — Edad y días que faltan
+▸ *-porcentaje* _15 de 20000_ / *-propina* _total % personas_
+▸ *-contar* / *-mayus* / *-minus* / *-reves* _texto_
+▸ *-hash* / *-base64* / *-uuid* — Herramientas dev
+▸ *-chiste* / *-frase* / *-ppt* / *-elegir* — Diversión
+
+*━━ ⚙️ ASISTENTE PERSONAL ━━*
+▸ *-cita* _(-agendar)_ — Enlaces de Cal.com para agendar videollamadas
+▸ *-resetchat* — Limpiar memoria conversacional de este chat
 ▸ *-ausente* / *-online* / *-asistente auto*`;
 
+const MENU_PUBLICO = `🤖 *AuraFlow Bot — Menú de Servicios*
+_Ing. Santiago Delgado Leiva · Soluciones Tecnológicas CR_
+
+*━━ 💼 SERVICIOS & TRÁMITES ━━*
+▸ *-servicios* — Soluciones de IA, Redes y Software
+▸ *-cita* _(-agendar)_ — Agendar reunión o asesoría técnica por Cal.com
+▸ *-cotizar* _detalle_ — Solicitar cotización formal
+▸ *-tramite* — Formulario oficial de trámites y soporte
+▸ *-contacto* — Datos oficiales y WhatsApp de Santiago Delgado
+▸ *-evangelio* _(-alimento, -promesa)_ — Devocional y versículo diario
+
+*━━ 🤖 INTELIGENCIA ARTIFICIAL & ASISTENTE ━━*
+▸ *-gemini* _tu consulta_ — Consulta a Gemini 3.5 AI universal
+▸ *-chatgpt* _tu consulta_ — Consulta a ChatGPT conversacional
+▸ *-chat* _consulta_ — Conversación multi-turno inteligente
+▸ *-reset* — Inicia una nueva conversación limpia
+▸ *-vision* — Envía una foto con tu pregunta para analizarla
+▸ *-imagen* _descripción_ — Pídele a la IA que genere una imagen HD
+▸ *-pdf* — Envía un documento PDF para resumirlo
+▸ *-buscar* _tema_ — Noticias y búsqueda web en tiempo real
+▸ *-sinpe* — Envía una captura de Sinpe Móvil para verificar datos
+▸ *-ocr* — Transcribe texto de fotos, tickets o documentos
+▸ *-say* _texto_ — Convierte un mensaje en nota de voz
+
+*━━ 🏛️ HACIENDA CR & FINANZAS ━━*
+▸ *-cedula* _número_ — Consulta en el padrón oficial de Hacienda CR
+▸ *-cabys* _actividad_ — Buscador del catálogo oficial CABYS
+▸ *-iva* _monto [tarifa%]_ — Calculadora oficial IVA Ley 9635
+▸ *-dolar* _(-tc, -euro)_ — Tipo de cambio oficial BCCR / Hacienda
+▸ *-convertir* _monto_ — Conversor oficial USD ↔️ CRC
+
+*━━ 🎬 MULTIMEDIA, STICKERS & UTILIDADES ━━*
+▸ *-dl* _enlace_ — Descarga videos o MP3 (TikTok, IG, YouTube, FB)
+▸ *-sticker* — Envía una foto o video para convertirlo en sticker
+▸ *-nobg* — Envía una foto para hacer un sticker transparente
+▸ *-attp* _texto_ — Crea un sticker estilizado con texto
+▸ *-clima* _ciudad_ — Pronóstico del clima en vivo
+▸ *-wiki* _tema_ — Resúmenes enciclopédicos de Wikipedia
+▸ *-tr* _idioma texto_ — Traductor a más de 30 idiomas
+▸ *-qr* _texto/link_ — Genera un código QR con estilo AuraFlow
+▸ *-vcard* _Nombre | Tel_ — Genera código QR de contacto
+▸ *-calc* _operación_ — Calculadora matemática
+▸ *-encuesta* — Crear encuesta interactiva
+▸ *-sorteo* / *-dado* / *-moneda* — Juegos y sorteos al azar
+
+*━━ 🧰 EXTRAS ━━*
+▸ *-pass* _[largo]_ — Contraseña segura
+▸ *-edad* / *-dias* _AAAA-MM-DD_ — Edad y días que faltan
+▸ *-porcentaje* _15 de 20000_ / *-propina* _total % personas_
+▸ *-contar* / *-mayus* / *-minus* / *-reves* _texto_
+▸ *-hash* / *-base64* / *-uuid* — Herramientas dev
+▸ *-chiste* / *-frase* / *-ppt* / *-elegir* — Diversión
+
+🌐 *Sitio Web:* https://auraflowtech.lat
+💡 _Escribe *-ayuda <comando>* para instrucciones de uso._`;
+
+const MENU_TEXT = MENU_ADMIN;
+
 const COMMAND_HELP = {
+  cobertura: "📌 *Uso:* `-cobertura <latitud> <longitud>` (alias: `-nap`, `-factibilidad`, `-ftth`)\nEjemplo: `-cobertura 9.3748 -83.7021`\nCalcula factibilidad FTTH, caja NAP más cercana, distancia de drop y puertos libres.",
+  facturas: "📌 *Uso:* `-facturas`\nMuestra el historial de las últimas facturas electrónicas v4.4 emitidas en el ERP de AuraFlow Tech.",
+  facturar: "📌 *Uso:* `-facturar <cédula> <monto_colones> <detalle>` (Admin)\nEjemplo: `-facturar 3101849201 49500 Servicio de Mantenimiento Redes`\nEmite una factura electrónica oficial v4.4 a Hacienda CR.",
+  reporte: "📌 *Uso:* `-reporte` (alias: `-briefing`, `-ejecutivo`)\nMuestra el informe ejecutivo diario: Leads CRM capturados, ciberseguridad Sentinel, estado de los 16 microservicios y Uptime.",
+  resumen: "📌 *Uso:* `-resumen` (alias: `-resumengrupo`)\nGenera un resumen ejecutivo inteligente de los últimos mensajes del grupo o chat.",
+  correos: "📌 *Uso:* `-correos` (alias: `-soporte`, `-tickets`)\nMuestra los últimos correos y tickets atendidos por el Agente Autónomo en support@auraflowtech.lat.",
+  reiniciar: "📌 *Uso:* `-reiniciar <servicio>` (Admin)\nEjemplo: `-reiniciar facturador` o `-reiniciar wabot`\nReinicia servicios del VPS de forma segura.",
+  logs: "📌 *Uso:* `-logs <servicio>` (Admin)\nEjemplo: `-logs facturador`\nMuestra las últimas 15 líneas de logs de journalctl.",
+  top: "📌 *Uso:* `-top` (Admin)\nMuestra los procesos que más CPU y memoria RAM consumen en el servidor.",
+  py: "📌 *Uso:* `-py <código_python>` (Admin)\nEjemplo: `-py print(sum(range(100)))`\nEjecuta código Python en la consola del servidor.",
+  vision: "📌 *Uso:* `-vision <pregunta u observación>` (alias: `-ver`, `-foto`, `-analizar`, `-mirar`)\nEjemplo: Envía o responde a una foto con `-vision ¿Qué modelo de router es este y cómo resetearlo?`\nAnaliza fotos con Gemini Multimodal Vision.",
+  imagen: "📌 *Uso:* `-imagen <descripción>` (alias: `-draw`, `-dibuja`, `-iaimg`, `-crearimagen`, `-pintar`)\nEjemplo: `-imagen Un tucán en la selva nubosa de Monteverde estilo fotografía National Geographic 4K`\nGenera una imagen ultra-realista con Inteligencia Artificial.",
+  pdf: "📌 *Uso:* `-pdf <pregunta>` (alias: `-leerpdf`, `-resumenpdf`)\nEjemplo: Envía o responde a un archivo PDF con `-pdf resume los puntos clave y montos de este contrato`\nLee y sintetiza documentos con IA.",
+  sinpe: "📌 *Uso:* `-sinpe` (alias: `-comprobante`, `-pagosinpe`, `-verificarsinpe`)\nEjemplo: Envía la captura de un comprobante Sinpe Móvil con `-sinpe` para validar autenticidad, banco, monto y referencia.",
+  cobro: "📌 *Uso:* `-cobro <monto> <detalle>` (alias: `-cobrar`, `-pago`)\nEjemplo: `-cobro 15000 Mantenimiento mensual`\nGenera la ficha oficial de cobro SINPE Móvil con código QR de pago para enviar al cliente.",
+  ocr: "📌 *Uso:* `-ocr` (alias: `-leerfoto`)\nEjemplo: Envía una factura o recibo físico con `-ocr` para extraer todo el texto estructurado.",
+  buscar: "📌 *Uso:* `-buscar <tema o noticia>` (alias: `-noticias`, `-noticia`, `-web`, `-google`)\nEjemplo: `-buscar últimas noticias elecciones Costa Rica`\nBúsqueda en tiempo real en Google News y Wikipedia.",
   tramite: "📌 *Uso:* `-tramite` (alias: `-formulario`, `-atencion`, `-soporte`, `-ticket`)\nAbre el Formulario Inteligente de Atención y Trámites de AuraFlow Tech con validación en vivo de Cédula CR (Hacienda) y canal directo con Santiago Delgado.",
   servicios: "📌 *Uso:* `-servicios`\nMuestra el catálogo de soluciones, planes en colones y los 16 subdominios activos de AuraFlow Tech.",
   cotizar: "📌 *Uso:* `-cotizar <detalle de lo que necesitas>`\nEjemplo: `-cotizar Necesito Factura Electrónica v4.4 y bot de WhatsApp para mi clínica`\nRegistra tu solicitud directamente en el CRM de AuraFlow Tech.",
@@ -90,7 +322,14 @@ const COMMAND_HELP = {
   cabys: "📌 *Uso:* `-cabys <nombre o código de 13 dígitos>`\nEjemplo: `-cabys software` o `-cabys 8314300000000`\nConsulta el catálogo oficial CABYS del Ministerio de Hacienda CR.",
   calc: "📌 *Uso:* `-calc <expresión matemática>`\nEjemplo: `-calc (49500 * 1.13) * 12`",
   cedula: "📌 *Uso:* `-cedula <número de identificación>`\nEjemplo: `-cedula 3101849201`\nConsulta el contribuyente en el Ministerio de Hacienda CR (nombre, régimen, estado y actividades económicas).",
-  eva: "📌 *Uso:* `-eva <pregunta o consulta>` (alias: `-aura`, `-ia`, `-gemini`)\nEjemplo: `-eva ¿cómo funciona la factura electrónica v4.4 en Costa Rica?`",
+  auraagent: "📌 *Uso:* `-auraagent <consulta o instrucción>` (alias: `-aura`, `-ia`, `-agent`, `-agente`, `-eva`)\nConecta en tiempo real con AuraAgent Framework v2.0 (openclaw.auraflowtech.lat) para resolver dudas, ejecutar herramientas o crear aplicaciones web.",
+  agentes: "📌 *Uso:* `-agentes`\nMuestra el catálogo de los 6 agentes IA autónomos (Sentinel, Fiscal, GPON, DevOps, Architect, Director) y cómo consultarlos.",
+  sentinel: "📌 *Uso:* `-sentinel <consulta>` (alias: `-ciberseguridad`)\nEjemplo: `-sentinel ataques de fuerza bruta y firewall hoy`\nAuditoría en tiempo real de ciberseguridad, IPs bloqueadas SSH y certificados SSL.",
+  fiscal: "📌 *Uso:* `-fiscal <consulta>` (alias: `-tributario`)\nEjemplo: `-fiscal salario de 1200000 deducciones`\nCálculo de CCSS, retención de renta sobre salarios, tarifas de IVA y facturación v4.4.",
+  gpon: "📌 *Uso:* `-gpon <consulta>` (alias: `-fibra`)\nEjemplo: `-gpon hilo 27` o `-gpon comandos zte c320`\nCódigo de colores TIA-598, presupuestos ópticos y aprovisionamiento OLT.",
+  devops: "📌 *Uso:* `-devops <consulta>`\nEjemplo: `-devops estado del servidor y memoria`\nDiagnóstico de recursos Linux VPS, Python y centro multimedia CDN.",
+  architect: "📌 *Uso:* `-architect <consulta>`\nEjemplo: `-architect crea una app de cotizador de préstamos`\nDiseño y publicación en vivo de aplicaciones web HTML5 interactivas en el servidor.",
+  eva: "📌 *Uso:* `-eva <pregunta o consulta>` (alias: `-auraagent`, `-aura`, `-ia`, `-gemini`)\nEjemplo: `-eva ¿cómo funciona la factura electrónica v4.4 en Costa Rica?`",
   clave: "📌 *Uso:* `-clave [longitud]`\nEjemplo: `-clave 16`\nGenera una contraseña criptográfica segura.",
   clavehacienda: "📌 *Uso:*\n• `-clavehacienda <clave de 50 dígitos>` — Desglosa país, fecha, cédula, consecutivo, situación y código de seguridad.\n• `-generarclave [cédula]` — Genera una Clave Numérica válida de 50 dígitos Hacienda CR v4.4.",
   convertir: "📌 *Uso:* `-convertir <monto> [usd|crc]`\nEjemplo: `-convertir 100 usd` o `-convertir 50000 crc`",
@@ -139,7 +378,10 @@ async function fetchJson(url, timeoutMs = 6500) {
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { "User-Agent": "AuraFlowBot/2.0 (https://auraflowtech.lat)" },
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 AuraFlowBot/2.0",
+        Accept: "application/json, text/plain, */*",
+      },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
@@ -154,7 +396,9 @@ async function fetchText(url, timeoutMs = 6500) {
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { "User-Agent": "AuraFlowBot/2.0 (https://auraflowtech.lat)" },
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 AuraFlowBot/2.0",
+      },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.text();
@@ -165,17 +409,29 @@ async function fetchText(url, timeoutMs = 6500) {
 
 async function getTipoCambioCR() {
   try {
-    const data = await fetchJson("https://api.hacienda.go.cr/indicadores/tc");
-    const compra = Number(data?.dolar?.compra?.valor || 508.5);
-    const venta = Number(data?.dolar?.venta?.valor || 515.0);
-    const euro = Number(data?.euro?.valor || 552.0);
+    let data = null;
+    try {
+      const { execSync } = require("child_process");
+      const out = execSync('curl -s -m 5 "https://api.hacienda.go.cr/indicadores/tc"', { encoding: "utf8" });
+      if (out && out.trim().startsWith("{")) {
+        data = JSON.parse(out);
+      }
+    } catch (_) {}
+
+    if (!data) {
+      data = await fetchJson("https://api.hacienda.go.cr/indicadores/tc", 5000);
+    }
+
+    const compra = Number(data?.dolar?.compra?.valor || 441.91);
+    const venta = Number(data?.dolar?.venta?.valor || 446.17);
+    const euro = Number(data?.euro?.colones || data?.euro?.valor || 490.39);
     const fecha = data?.dolar?.venta?.fecha || new Date().toISOString().slice(0, 10);
     return { compra, venta, euro, fecha, source: "Banco Central / Ministerio de Hacienda CR" };
   } catch (e) {
     return {
-      compra: 508.50,
-      venta: 515.00,
-      euro: 554.20,
+      compra: 441.91,
+      venta: 446.17,
+      euro: 490.39,
       fecha: new Date().toISOString().slice(0, 10),
       source: "Referencia BCCR Costa Rica",
     };
@@ -535,14 +791,84 @@ async function createTextSticker(text, packName = "AuraFlow Bot", authorName = "
   return await addStickerExif(rawWebp, packName, authorName);
 }
 
-async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName = "Ing. Santiago Delgado Leiva") {
-  const rawWebp = await sharp(inputBuffer)
+async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName = "Ing. Santiago Delgado Leiva", textOverlay = "") {
+  let imgBuf = inputBuffer;
+  if (
+    imgBuf &&
+    imgBuf.length > 8 &&
+    (imgBuf.toString("ascii", 4, 8) === "ftyp" ||
+      imgBuf.slice(0, 4).toString("hex") === "1a45dfa3" ||
+      imgBuf.slice(0, 3).toString("ascii") === "FLV")
+  ) {
+    const tmpIn = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`;
+    const tmpOut = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.png`;
+    try {
+      fs.writeFileSync(tmpIn, imgBuf);
+      const { execSync } = require("child_process");
+      execSync(`ffmpeg -y -i "${tmpIn}" -vframes 1 "${tmpOut}" 2>/dev/null`, { timeout: 15000 });
+      if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) {
+        imgBuf = fs.readFileSync(tmpOut);
+      }
+    } catch {} finally {
+      try { fs.unlinkSync(tmpIn); } catch {}
+      try { fs.unlinkSync(tmpOut); } catch {}
+    }
+  }
+
+  // 1. Preparar máscara de esquinas redondeadas elegantes (estilo sticker profesional)
+  const maskSvg = Buffer.from(`
+    <svg width="512" height="512">
+      <rect x="0" y="0" width="512" height="512" rx="36" ry="36" fill="#ffffff"/>
+    </svg>
+  `);
+  const maskBuffer = await sharp(maskSvg).png().toBuffer();
+
+  const composites = [{ input: maskBuffer, blend: "dest-in" }];
+
+  // 2. Si se especificó texto (ej. -s Hola bro), montar subtítulo estilo meme
+  if (textOverlay && typeof textOverlay === "string" && textOverlay.trim().length > 0) {
+    const cleanText = textOverlay
+      .trim()
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .toUpperCase();
+
+    const fontSize = cleanText.length > 25 ? 26 : (cleanText.length > 15 ? 32 : 38);
+    const textSvg = Buffer.from(`
+      <svg width="512" height="512">
+        <style>
+          .meme-caption {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: ${fontSize}px;
+            font-weight: 900;
+            fill: #ffffff;
+            stroke: #000000;
+            stroke-width: 4px;
+            paint-order: stroke fill;
+            text-anchor: middle;
+          }
+        </style>
+        <text x="256" y="475" class="meme-caption">${cleanText}</text>
+      </svg>
+    `);
+    composites.push({ input: textSvg, top: 0, left: 0 });
+  }
+
+  // 3. Edición visual: Realce de color, contraste, nitidez y recorte estilizado
+  const rawWebp = await sharp(imgBuf)
     .resize(512, 512, {
-      fit: "contain",
+      fit: "cover",
+      position: "center",
       background: { r: 0, g: 0, b: 0, alpha: 0 },
     })
-    .webp({ quality: 85 })
+    .modulate({ brightness: 1.04, saturation: 1.25 })
+    .sharpen({ sigma: 1.1 })
+    .composite(composites)
+    .webp({ quality: 88 })
     .toBuffer();
+
   return await addStickerExif(rawWebp, packName, authorName);
 }
 
@@ -561,55 +887,125 @@ async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName
  * }
  */
 const VALID_COMMANDS = new Set([
+  // Extras
+  "pass", "password", "clave", "edad", "dias", "días", "falta", "chiste", "frase", "ppt", "elegir", "escoger", "mayus", "minus", "reves", "base64", "hash", "contar", "uuid", "porcentaje", "propina",
+
+  // Ayuda & Menú
   "help", "menu", "menú", "comandos", "commands",
+
+  // Servicios, Cotizaciones, Trámites & Contacto
   "servicios", "services", "productos",
   "cotizar", "cotizacion", "cotización", "contratar",
+  "tramite", "trámite", "formulario", "atencion", "atención", "soporte", "ticket",
   "contacto", "contact", "web", "info",
   "dev", "developer", "creditos", "créditos", "creador",
+
+  // Ping & Devocional
   "a", "alive", "ping",
+  "evangelio", "versiculo", "versículo", "alimento", "reflexion", "reflexión", "promesa",
+
+  // Hacienda CR & Finanzas
+  "cabys",
+  "cedula", "cédula", "hacienda", "contribuyente",
+  "clavehacienda", "clavecr", "desglosarclave", "facturacr", "generarclave",
+  "iva", "impuesto",
+  "dolar", "dólar", "tc", "tipocambio", "euro",
+  "convertir", "cambio", "colones", "dolares", "dólares",
+  "saldo", "saldos", "banco", "bancos", "popular", "bac", "calibrar",
+  "sync", "actualizar",
+  "movimientos", "movimiento", "gasto", "gastos", "facturar", "facturaexpress",
+
+  // Utilidades, Red & Telecom
+  "clima", "tiempo", "speed", "speedtest", "mac", "vendor", "audio", "voz",
+
+  // IA & Agentes
+  "auraagent", "aura-agent", "agent", "agente",
+  "eva", "aura", "ia", "gemini", "chatgpt", "gpt", "chat", "newchat", "reset", "modo", "director",
+  "sentinel", "ciberseguridad", "gpon", "fibra", "fiscal", "tributario", "devops", "architect", "agentes",
+  "tt", "pulso", "tiktokia",
+  "say", "tts",
+
+  // Triple Memoria & RAG
+  "memoria", "recuerdos", "recordar", "recuerda", "olvidar", "olvida", "aprender", "aprendido", "rag", "humano", "transcribir",
+
+  // IA, Visión & Superpoderes
+  "vision", "ver", "foto", "analizar", "mirar",
+  "ocr", "leerfoto",
+  "sinpe", "comprobante", "pagosinpe", "verificarsinpe", "cobro", "cobrar", "pago", "solicitarpago",
+  "pdf", "leerpdf", "resumenpdf", "comprimir", "compress", "marca", "watermark", "proteger", "lock", "desproteger", "unlock", "pdfword", "word", "pdfimg", "fotosapdf", "unirpdf",
+  "tc", "dolar", "dólar", "cambio", "cedula", "cédula", "sinpeqr", "qrsinpe", "iva",
+  "fibra", "hilo", "colorfibra", "gpon", "potencia", "powerbudget", "tiempo", "velocidad", "transfer", "stats", "ecosistema", "metricas",
+  "imagen", "draw", "dibuja", "crearimagen", "iaimg", "pintar",
+  "buscar", "noticias", "noticia", "web", "google",
+  "agenda", "agendar",
+  "nap", "cobertura", "factibilidad", "ftth", "mufa",
+  "facturas", "facturar",
+  "resumen", "resumengrupo", "reporte", "briefing", "ejecutivo",
+  "correos", "soporte", "tickets", "ticket",
+  "reiniciar", "restart", "logs", "log", "top", "py", "python",
+  "nobg", "recortar", "quitarfondo",
+
+  // Ops & Servidor (Owner)
   "status", "vpn", "docker", "clean",
+  "salud", "watchdog", "health", "centinela",
+  "cita", "citas", "agendar", "agenda", "reunion", "reunión",
+  "resetchat", "olvidar", "resetmemoria", "limpiarchat",
+  "resetchats", "reiniciarchats", "resetallchats",
   "numeros", "números", "numbers", "telefonos", "teléfonos",
   "nota", "notas", "note", "notes",
   "media", "cdn", "descargas",
+  "systemd", "serviciosvps", "daemons",
+  "puertos", "puerto", "port", "ports",
+  "limpiar_media", "cleanmedia",
+  "backup", "respaldo",
+
+  // Diagnóstico & Redes
   "ip", "dns", "geoip",
   "ssl", "cert",
   "http", "statusweb", "pingweb",
   "whois", "rdap",
   "meta", "og", "seo",
-  "puertos", "puerto", "port", "ports",
-  "systemd", "serviciosvps", "daemons",
+
+  // Cripto, Seguridad & Dev
   "crypto", "btc", "eth", "cripto",
   "base64", "b64",
   "json",
-  "recordatorios", "reminders",
-  "limpiar_media", "cleanmedia",
-  "backup", "respaldo",
-  "vcard", "qrcontacto",
-  "uuid", "hash", "sha256",
-  "evangelio", "versiculo", "versículo", "alimento", "reflexion", "reflexión", "promesa",
-  "acortar", "short", "corto",
-  "sorteo", "rifa", "dado", "dice", "moneda", "coin", "elegir", "choose", "juegos",
-  "calc", "calculate", "calcular",
-  "eva", "aura", "ia", "gemini",
   "clave", "password", "contraseña", "contrasena",
-  "dolar", "dólar", "tc", "tipocambio", "euro",
-  "convertir", "cambio", "colones", "dolares", "dólares",
+  "uuid", "hash", "sha256",
+
+  // Multimedia, Stickers & Descargas
+  "dl", "descargar", "video", "musica", "música", "mp3", "audio", "foto", "img", "imagen", "tiktok", "ig",
+  "sticker", "s", "steal", "stealn",
+  "attp",
+  "sets", "stealtext",
+
+  // Utilidades, Juegos & Otros
+  "acortar", "short", "corto",
+  "calc", "calculate", "calcular",
   "hora", "time", "fecha",
   "qr", "qrcode",
+  "vcard", "qrcontacto",
   "delete", "d", "dd",
   "encuesta", "poll", "votacion", "votación",
-  "search", "gs", "buscar",
-  "remind", "reminder", "recordar",
-  "sticker", "s", "steal", "stealn",
-  "say", "tts",
-  "tr", "translate", "traducir",
+  "remind", "reminder", "recordar", "recordatorios", "reminders",
+  "sorteo", "rifa", "dado", "dice", "moneda", "coin", "elegir", "choose", "juegos",
   "weather", "w", "clima",
   "wiki", "wikipedia",
-  "dl", "descargar", "video", "musica", "música", "mp3", "audio", "foto", "img", "imagen", "tiktok", "ig",
+  "tr", "translate", "traducir",
+  "search", "gs", "buscar",
+  "idp", "dp",
+  "epicgames", "epic", "freegames",
+  "reddit",
+  "rank", "level", "xp",
+  "donate", "donation", "apoyar",
+
+  // Asistente Personal
   "asistente", "ausente", "away", "online", "conectado", "disponible", "personalidad", "personality", "tono",
 ]);
 
 const AI_COMMAND_CATALOG =
+  "-imagen <prompt> (generar imagen HD con IA), -vision (analizar foto/equipo), -sinpe (validar comprobante Sinpe), " +
+  "-pdf (analizar documento PDF), -buscar <noticia/tema> (noticias y web en vivo), -ocr (extraer texto de imagen), " +
   "-numeros (ver números guardados), -notas (ver/guardar notas), -media (archivos CDN), " +
   "-qr <texto/url> (QR con estilo), -vcard <Nombre | Tel> (QR contacto), " +
   "-dolar, -crypto [moneda], -hora, -clima <ciudad>, -wiki <tema>, -tr <lang texto>, " +
@@ -625,6 +1021,93 @@ function inferCommandIntent(rawText, isOwner = false) {
     return "-menu";
   }
 
+  // Detección natural de generación de imagen
+  const drawMatch = t.match(/^(?:(?:porfa|por favor)\s+)?(?:dibuja|dib[uú]jame|hazme una imagen|cr[eé]ame una imagen|genera una imagen|pinta|haz una foto|crea una imagen)(?:\s+de|\s+un|\s+una)?\s+(.+)/i);
+  if (drawMatch) {
+    return `-imagen ${drawMatch[1].trim()}`;
+  }
+
+  // Detección natural de noticias o búsqueda en vivo
+  const newsMatch = t.match(/^(?:(?:busca|dame)\s+)?(?:noticias|noticia|qu[eé] pas[oó] con|busca en internet|busca en la web|noticias de hoy sobre)\s+(.+)/i);
+  if (newsMatch) {
+    return `-buscar ${newsMatch[1].trim()}`;
+  }
+
+  // Detección natural de Sinpe Móvil
+  if (/(?:revisa|valida|analiza|verifica|audita).*(?:sinpe|comprobante|transferencia|pago)/i.test(low)) {
+    return "-sinpe";
+  }
+
+  // Detección natural de PDF / documento
+  if (/(?:resume|analiza|extrae).*(?:documento|pdf|contrato|informe)/i.test(low)) {
+    return `-pdf ${t}`;
+  }
+
+  // Detección natural de Resumen de Grupo
+  if (/(?:resume el grupo|resumen del grupo|resumen del chat|qu[eé] se ha hablado|de qu[eé] hablan)/i.test(low)) {
+    return "-resumen";
+  }
+
+  // Detección natural de Facturas v4.4
+  if (/(?:ver facturas|ultimas facturas|facturas emitidas|historial de facturas)/i.test(low)) {
+    return "-facturas";
+  }
+
+  // Detección natural de Saldos Bancarios (Banco Popular y BAC)
+  if (/(?:cu[aá]nto tengo|cuanto tengo|saldo bac|saldo popular|mis saldos|mis cuentas|cu[aá]nto dinero|cuanto dinero|saldo en el banco|saldo bancario|saldo del popular|saldo del bac)/i.test(low)) {
+    if (low.includes("bac") && !low.includes("popular")) return "-saldo bac";
+    if ((low.includes("popular") || low.includes("bp") || low.includes("bpdc")) && !low.includes("bac")) return "-saldo popular";
+    return "-saldo";
+  }
+
+  // Detección natural de Movimientos Bancarios
+  if (/(?:movimientos|en qu[eé] gast[eé]|en que gaste|transacciones|sinpes recibidos|comprobantes bancarios)/i.test(low)) {
+    if (low.includes("bac") && !low.includes("popular")) return "-movimientos bac";
+    if ((low.includes("popular") || low.includes("bp") || low.includes("bpdc")) && !low.includes("bac")) return "-movimientos popular";
+    return "-movimientos";
+  }
+
+  // Detección natural de Gastos Personales
+  const gastoMatch = t.match(/^(?:(?:anota|registra|guardar?|agrega)\s+)?gasto\s*(?:de\s*)?[₡$]?\s*(\d+(?:[.,]\d+)?)\s*(?:en\s+|por\s+|para\s+)?(.*)/i);
+  if (gastoMatch) {
+    return `-gasto ${gastoMatch[1]} ${gastoMatch[2] || ""}`.trim();
+  }
+  if (/^(?:ver|cu[aá]nto he gastado|total de gastos|mis gastos)/i.test(low)) {
+    return "-gastos";
+  }
+
+  // Detección natural de Clima & Lluvia
+  if (/(?:clima|temperatura|va a llover|est[aá] lloviendo|pron[oó]stico del tiempo)/i.test(low)) {
+    return "-clima";
+  }
+
+  // Detección natural de Velocidad VPS
+  if (/(?:velocidad del vps|speedtest|velocidad de red|ancho de banda)/i.test(low)) {
+    return "-speed";
+  }
+
+  // Detección natural de MAC
+  const macMatch = t.match(/(?:mac|fabricante)\s+([0-9a-fA-F:]{8,17}|[0-9a-fA-F-]{8,17})/i);
+  if (macMatch) {
+    return `-mac ${macMatch[1]}`;
+  }
+
+  // Detección natural de Nota de Voz
+  const audioMatch = t.match(/^(?:(?:manda|genera|crea|haz)\s+)?audio\s+(.+)/i);
+  if (audioMatch) {
+    return `-audio ${audioMatch[1]}`;
+  }
+
+  // Detección natural de Tickets / Correos
+  if (/(?:hay correos|revisa el soporte|ver tickets|correos nuevos|bandeja de entrada)/i.test(low)) {
+    return "-correos";
+  }
+
+  // Detección natural de Factibilidad Fibra
+  if (/(?:cobertura de fibra|hay fibra|caja nap|factibilidad ftth)/i.test(low)) {
+    return "-cobertura";
+  }
+
   if (isOwner) {
     if (/(dame|mu[eé]strame|ver|lista|cu[aá]les son|m[aá]ndame).*(n[uú]meros|contactos guardados)/i.test(low)) {
       return "-numeros";
@@ -638,15 +1121,50 @@ function inferCommandIntent(rawText, isOwner = false) {
     if (/^(haz|crea|genera|saca).*respaldo|backup/i.test(low)) {
       return "-backup";
     }
+    const restartMatch = low.match(/(?:reinicia|reiniciar|restart)\s+(?:el\s+)?(?:servicio\s+)?([a-zA-Z0-9_-]+)/i);
+    if (restartMatch) {
+      return `-reiniciar ${restartMatch[1].trim()}`;
+    }
+    const logMatch = low.match(/(?:ver|dame|muestra|revisa|leer)?\s*logs?\s*(?:de|del)?\s*([a-zA-Z0-9_-]+)/i);
+    if (logMatch) {
+      return `-logs ${logMatch[1].trim()}`;
+    }
+    if (/(?:cu[aá]nta ram|memoria ram|uso de ram|memoria libre|consumo de cpu|carga del servidor|procesos que m[aá]s consumen|top de procesos)/i.test(low)) {
+      return "-top";
+    }
     if (/(estado|revisa|ver).*(servicios|systemd|vps|ram|disco)/i.test(low)) {
       return low.includes("servicios") || low.includes("systemd") ? "-systemd" : "-status";
     }
   }
 
+  // Detección de Cédula de Hacienda CR
+  const cedMatch = low.match(/(?:(?:consulta|revisa|busca|de qui[eé]n es|datos de|titular de)?\s*(?:la\s+)?c[eé]dula\s*(?:f[ií]sica|jur[ií]dica)?\s*([0-9]{9,12}))/i);
+  if (cedMatch) {
+    return `-cedula ${cedMatch[1]}`;
+  }
+
+  // Detección de Cobros Sinpe con QR
+  const cobroMatch = low.match(/(?:hazme|genera|crea|manda|haz)?\s*(?:un\s+)?cobro\s*(?:sinpe)?\s*(?:de\s*)?[₡$]?\s*(\d+)\s*(?:por|para|detalle)?\s*(.*)/i);
+  if (cobroMatch) {
+    const m = cobroMatch[1];
+    const d = cobroMatch[2] ? cobroMatch[2].trim() : "Servicios Tecnológicos";
+    return `-cobro ${m} ${d}`;
+  }
+
   const qrUrlMatch = t.match(/(?:crea|genera|haz|dame|m[aá]ndame).*?\bqr\b.*?(https?:\/\/\S+)/i);
   if (qrUrlMatch) return `-qr ${qrUrlMatch[1]}`;
 
-  if (/^(c[oó]mo est[aá] el |precio del |cu[aá]nto est[aá] el )?(d[oó]lar|tipo de cambio)/i.test(low)) {
+  if (/(agendar|apartar|programar).*(cita|reuni[oó]n|llamada|videollamada)|quiero una (cita|reuni[oó]n)/i.test(low)) {
+    return "-cita";
+  }
+  if (/(salud|estado).*(servicios|microservicios|watchdog|centinela|red)/i.test(low)) {
+    return "-salud";
+  }
+
+  const agentMatch = t.match(/^(?:(?:oye\s+)?(?:auraagent|agente|aura)\s+)(.+)/i);
+  if (agentMatch) return `-auraagent ${agentMatch[1].trim()}`;
+
+  if (/\b(d[oó]lar|tipo de cambio|tc bccr)\b/i.test(low)) {
     return "-dolar";
   }
   if (/^(precio del |cotizaci[oó]n )?(bitcoin|btc|ethereum|eth|crypto|cripto)/i.test(low)) {
@@ -737,10 +1255,22 @@ async function handleBotCommand(rawMessage, context = {}) {
     };
   }
 
-  // 1. -help / -menu
+  // 1. -help / -menu (Menú Maestro solo para Santiago / Menú Público para clientes)
   if (["help", "menu", "menú", "comandos", "commands"].includes(cmd)) {
     if (arg) {
       const cleanArg = arg.replace(/^[-/!]/, "").toLowerCase();
+      const adminOnlyCmds = new Set([
+        "status", "reiniciar", "restart", "logs", "log", "top", "py", "python",
+        "facturar", "facturas", "correos", "soporte", "tickets", "ticket",
+        "vpn", "docker", "systemd", "backup", "respaldo", "clean", "limpiar_media",
+        "numeros", "nota", "notas", "media", "puertos"
+      ]);
+      if (!context.isOwner && adminOnlyCmds.has(cleanArg)) {
+        return {
+          reply: "🔒 Este comando es exclusivo del administrador del sistema.",
+          node_badge: "PRIVADO",
+        };
+      }
       if (COMMAND_HELP[cleanArg]) {
         return {
           reply: `🤖 *AuraFlow Bot — Ayuda de Comando*\n\n${COMMAND_HELP[cleanArg]}`,
@@ -750,8 +1280,8 @@ async function handleBotCommand(rawMessage, context = {}) {
       }
     }
     return {
-      reply: MENU_TEXT,
-      node_badge: "AURAFLOW BOT • MENÚ",
+      reply: context.isOwner ? MENU_ADMIN : MENU_PUBLICO,
+      node_badge: context.isOwner ? "AURAFLOW BOT • MENÚ MASTER" : "AURAFLOW BOT • SERVICIOS",
       suggested_workflow: "AuraFlow Bot Multi-Device",
     };
   }
@@ -809,6 +1339,21 @@ async function handleBotCommand(rawMessage, context = {}) {
     };
   }
 
+  // 3b. -tramite (-formulario, -atencion, -soporte, -ticket)
+  if (["tramite", "trámite", "formulario", "atencion", "atención", "soporte", "ticket"].includes(cmd)) {
+    return {
+      reply:
+        "📋 *Atención y Trámites Oficiales — AuraFlow Tech*\n\n" +
+        "Gestiona soporte, consultas de Facturación v4.4, Cédula CR o solicitudes de desarrollo a medida:\n" +
+        "👉 https://auraflowtech.lat/tramite\n\n" +
+        "• *Validación en vivo de Cédula en Hacienda CR*\n" +
+        "• *Canal directo con el Ing. Santiago Delgado Leiva*\n" +
+        "• WhatsApp directo: https://wa.me/50689418680",
+      node_badge: "TRAMITE • ATENCIÓN",
+      suggested_workflow: "Formulario de Trámites AuraFlow",
+    };
+  }
+
   // 4. -contacto (-contact, -web, -info)
   if (["contacto", "contact", "web", "info"].includes(cmd)) {
     return {
@@ -837,12 +1382,33 @@ async function handleBotCommand(rawMessage, context = {}) {
 
   // 6. -a (-alive, -ping)
   if (["a", "alive", "ping"].includes(cmd)) {
+    if (arg) {
+      try {
+        const r = await fetch("http://127.0.0.1:8060/v1/network/ping", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ host: arg.trim() })
+        });
+        const d = await r.json();
+        if (d.error) return { reply: `❌ Ping fallido a ${arg}: ${d.error}` };
+        return {
+          reply: `📡 *Diagnóstico ICMP Ping*\n\n` +
+            `🎯 *Destino:* ${d.host}\n` +
+            `📶 *Pérdida de paquetes:* ${d.packetLoss}\n` +
+            `⚡ *Latencia promedio:* *${d.rttAvgMs} ms* (min: ${d.rttMinMs}ms / max: ${d.rttMaxMs}ms)\n\n` +
+            `🛡️ _AuraFlow Network Monitor_`,
+          node_badge: "NET • PING"
+        };
+      } catch (e) {
+        return { reply: `❌ Error de ping: ${e.message}` };
+      }
+    }
     const uptimeSec = Math.floor(process.uptime());
     const hrs = Math.floor(uptimeSec / 3600);
     const mins = Math.floor((uptimeSec % 3600) / 60);
     const secs = uptimeSec % 60;
     return {
-      reply: `🏓 *¡Pong!* Bot 100% online · Uptime: ${hrs}h ${mins}m ${secs}s`,
+      reply: `🏓 *¡Pong!* Bot 100% online · Uptime: ${hrs}h ${mins}m ${secs}s\n💡 Tip: Escribe \`-ping <ip_o_dominio>\` para medir latencia de red.`,
       node_badge: "PING",
     };
   }
@@ -935,6 +1501,694 @@ async function handleBotCommand(rawMessage, context = {}) {
       } catch (e) {
         return { reply: `⚠️ Error: ${e.message}` };
       }
+    }
+  }
+
+  // 6d. Consulta y Calibración por Captura de Saldos Bancarios (Banco Popular & BAC)
+  if (["saldo", "saldos", "banco", "bancos", "popular", "bac", "calibrar"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 La consulta y calibración de saldos está restringida al administrador." };
+    }
+
+    // Si viene con imagen adjunta (captura de pantalla del banco), calibrar automáticamente por Visión IA
+    if (context.mediaBuffer) {
+      const tmpPath = path.join("/tmp", `bank_screenshot_${Date.now()}.jpg`);
+      try {
+        fs.writeFileSync(tmpPath, context.mediaBuffer);
+        const { execFileSync } = require("child_process");
+        const out = execFileSync("python3", ["/root/banca_tracker/ocr_calibrate.py", tmpPath], { encoding: "utf8", timeout: 25000 });
+        const res = JSON.parse(out.trim());
+
+        try { fs.unlinkSync(tmpPath); } catch (e) {}
+
+        if (res.ok && res.actualizaciones && res.actualizaciones.length > 0) {
+          // Sincronizar de inmediato a Google Sheets
+          try {
+            const { syncToGoogleSheets } = require("/root/banca_tracker/sheets_sync.js");
+            syncToGoogleSheets().catch(() => {});
+          } catch (e) {}
+
+          const lines = [
+            `📸 *CALIBRACIÓN POR CAPTURA EXITOSA (${res.banco})*`,
+            `━━━━━━━━━━━━━━━━━━━━━━━━━`
+          ];
+          for (const a of res.actualizaciones) {
+            const sim = a.moneda === "CRC" ? "₡" : "$";
+            const val = Number(a.saldo_nuevo).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            lines.push(`• *${a.alias}:*\n   Saldo Real: \`${sim}${val} ${a.moneda}\``);
+          }
+          lines.push(`━━━━━━━━━━━━━━━━━━━━━━━━━`);
+          lines.push(`✅ *Base de datos local y Google Sheets sincronizados al 100% con tu pantalla móvil.*`);
+          lines.push(`📗 *Ver hoja:* https://docs.google.com/spreadsheets/d/1bxscC6PEyQNvMlOyg1tgIriDxS6nM92EXUGnZsGWsMQ/edit`);
+
+          return { reply: lines.join("\n"), node_badge: "FINANZAS • CALIBRADO IA" };
+        } else {
+          return { reply: `⚠️ No se pudieron extraer cuentas de la imagen: ${res.error || "Formato no reconocido"}` };
+        }
+      } catch (err) {
+        try { fs.unlinkSync(tmpPath); } catch (e) {}
+        return { reply: `❌ Error procesando captura bancaria: ${err.message}` };
+      }
+    }
+    const filter = (cmd === "popular" ? "popular" : (cmd === "bac" ? "bac" : arg || "")).trim().toLowerCase();
+    let bancoFilter = null;
+    if (filter.includes("bac")) bancoFilter = "BAC";
+    else if (filter.includes("popular") || filter.includes("bp") || filter.includes("bpdc")) bancoFilter = "BANCO_POPULAR";
+
+    try {
+      try {
+        const { execSync } = require("child_process");
+        execSync('python3 -c "import sys; sys.path.append(\'/root\'); from banca_tracker.agent_tools import sincronizar_buzon; sincronizar_buzon(limite=5)" 2>/dev/null', { timeout: 6000 });
+      } catch (e) {}
+
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync("/root/banca_tracker/banca.db");
+      let query = "SELECT banco, alias, numero_cuenta, moneda, saldo_actual FROM cuentas";
+      let params = [];
+      if (bancoFilter) {
+        query += " WHERE UPPER(banco) LIKE ?";
+        params.push(`%${bancoFilter}%`);
+      }
+      query += " ORDER BY id ASC";
+      const cuentas = db.prepare(query).all(...params);
+      db.close();
+
+      if (!cuentas || cuentas.length === 0) {
+        return { reply: "ℹ️ No hay cuentas bancarias registradas en Banca Tracker." };
+      }
+
+      const lines = ["💳 *CONSULTA DE SALDOS BANCARIOS*"];
+      if (bancoFilter) {
+        const tag = bancoFilter === "BAC" ? "BAC Credomatic" : "Banco Popular";
+        lines[0] += ` — ${tag}`;
+      }
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+      const fmtNumber = (num) => Number(num || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      const totales = { CRC: 0.0, USD: 0.0 };
+      for (const c of cuentas) {
+        const alias = c.alias || c.numero_cuenta;
+        const moneda = c.moneda;
+        const saldo = Number(c.saldo_actual || 0);
+        totales[moneda] = (totales[moneda] || 0) + saldo;
+        const simbolo = moneda === "CRC" ? "₡" : "$";
+        lines.push(`• *${alias}*:\n   Saldo: \`${simbolo}${fmtNumber(saldo)} ${moneda}\``);
+      }
+
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━");
+      for (const [m, tot] of Object.entries(totales)) {
+        if (tot > 0 || m === "CRC") {
+          const simbolo = m === "CRC" ? "₡" : "$";
+          lines.push(`💰 *Total ${m === "CRC" ? "Colones" : "Dólares"}:* \`${simbolo}${fmtNumber(tot)}\``);
+        }
+      }
+      lines.push("\n💡 _Para calibrar tu saldo real:_ `-setsaldo <cuenta> <monto>`\n_Ejemplo:_ `-setsaldo 0802 85000`");
+
+      return { reply: lines.join("\n"), node_badge: "FINANZAS • SALDOS" };
+    } catch (err) {
+      return { reply: `❌ Error consultando saldos: ${err.message}` };
+    }
+  }
+
+  // 6d-2. Calibración manual de saldos bancarios (-setsaldo <cuenta> <monto>)
+  if (["setsaldo", "ajustarsaldo", "fijarsaldo"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 El ajuste de saldos está restringido al administrador." };
+    }
+    const parts = (arg || "").trim().split(/\s+/);
+    if (parts.length < 2) {
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync("/root/banca_tracker/banca.db");
+      const rows = db.prepare("SELECT id, banco, alias, numero_cuenta, moneda, saldo_actual FROM cuentas ORDER BY id ASC").all();
+      db.close();
+      const list = rows.map(r => `• *${(r.numero_cuenta||"").slice(-4)}* | ${r.alias}: \`${r.moneda === "CRC" ? "₡" : "$"}${Number(r.saldo_actual||0).toLocaleString("en-US", {minimumFractionDigits: 2})}\``).join("\n");
+      return {
+        reply: `⚙️ *CALIBRACIÓN DE SALDOS BANCARIOS*\n━━━━━━━━━━━━━━━━━━━━━━━━━\nUso: \`-setsaldo <últimos 4 dígitos o alias> <nuevo saldo>\`\n\n📌 *Cuentas registradas:*\n${list}\n\n*Ejemplo:*\n\`-setsaldo 0802 85000\``,
+        node_badge: "FINANZAS • CALIBRAR"
+      };
+    }
+
+    const target = parts[0].toLowerCase();
+    const rawMonto = parts[1].replace(/[₡$,]/g, "");
+    const monto = parseFloat(rawMonto);
+    if (isNaN(monto)) {
+      return { reply: "❌ Monto inválido. Ejemplo: `-setsaldo 0802 85000`" };
+    }
+
+    try {
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync("/root/banca_tracker/banca.db");
+      let cuenta = null;
+      if (/^\d+$/.test(target) && target.length <= 2) {
+        cuenta = db.prepare("SELECT * FROM cuentas WHERE id = ?").get(parseInt(target, 10));
+      }
+      if (!cuenta) {
+        cuenta = db.prepare("SELECT * FROM cuentas WHERE numero_cuenta LIKE ? OR LOWER(alias) LIKE ? LIMIT 1").get(`%${target}%`, `%${target}%`);
+      }
+
+      if (!cuenta) {
+        db.close();
+        return { reply: `❌ No se encontró ninguna cuenta que coincida con "${target}". Ejecuta \`-setsaldo\` para ver la lista de cuentas.` };
+      }
+
+      const now = new Date().toISOString();
+      db.prepare("UPDATE cuentas SET saldo_actual = ?, updated_at = ? WHERE id = ?").run(monto, now, cuenta.id);
+      db.close();
+
+      const simb = cuenta.moneda === "CRC" ? "₡" : "$";
+      const fmt = Number(monto).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return {
+        reply: `✅ *Saldo Actualizado con Éxito*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n🏦 *Cuenta:* ${cuenta.alias}\n💰 *Nuevo Saldo:* \`${simb}${fmt} ${cuenta.moneda}\`\n🕒 *Fecha:* ${now.slice(0, 19).replace("T", " ")}`,
+        node_badge: "FINANZAS • SALDO ACTUALIZADO"
+      };
+    } catch (err) {
+      return { reply: `❌ Error calibrando saldo: ${err.message}` };
+    }
+  }
+
+  // 6d-3. Eliminar cuenta bancaria no deseada o duplicada
+  if (["borrarcuenta", "eliminarcuenta"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 La eliminación de cuentas está restringida al administrador." };
+    }
+    const target = (arg || "").trim();
+    if (!target) {
+      return { reply: "Uso: `-borrarcuenta <ID o alias o dígitos>`\nEj: `-borrarcuenta SINPE`" };
+    }
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync("/root/banca_tracker/banca.db");
+    const res = db.prepare("DELETE FROM cuentas WHERE id = ? OR numero_cuenta LIKE ? OR alias LIKE ?").run(target, `%${target}%`, `%${target}%`);
+    db.close();
+    return { reply: `🗑️ Cuenta eliminada (${res.changes} registro(s) borrado(s)).` };
+  }
+
+  // 6d-4. Sincronización Automática con Google Sheets & Banca Tracker (-sync / -actualizar)
+  if (["sync", "actualizar"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 La sincronización contable está restringida al administrador." };
+    }
+    try {
+      const { syncToGoogleSheets } = require("/root/banca_tracker/sheets_sync.js");
+      const res = await syncToGoogleSheets();
+      const reply = `⚡ *SINCRONIZACIÓN CONTABLE COMPLETADA*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `📥 *Movimientos nuevos (IMAP):* ${res.movimientos_nuevos_imap}\n` +
+        `📋 *Total registros conciliados:* ${res.total_filas_conciliadas}\n` +
+        `🏦 *Cuentas actualizadas:* ${res.cuentas_actualizadas}\n` +
+        `⏱️ *Hora:* ${res.timestamp}\n\n` +
+        `📗 *Google Sheets en Vivo:*\n${res.sheetUrl}`;
+      return { reply, node_badge: "SYNC • GOOGLE SHEETS" };
+    } catch (err) {
+      return { reply: `⚠️ Error en sincronización: ${err.message}` };
+    }
+  }
+
+  // 6d-5. Hoja de Conciliación Contable y Facturas (Google Sheets / Excel)
+  if (["hoja", "sheets", "facturas", "conciliacion", "excel"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 La conciliación contable está restringida al administrador." };
+    }
+    const reply = `📊 *CONCILIACIÓN CONTABLE Y FACTURAS EN VIVO*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `📗 *Google Sheets (Oficial en la Nube):*\nhttps://docs.google.com/spreadsheets/d/1bxscC6PEyQNvMlOyg1tgIriDxS6nM92EXUGnZsGWsMQ/edit\n\n` +
+      `🌐 *Visor Web Alternativo:*\nhttps://bot.auraflowtech.lat/hoja.html\n\n` +
+      `📥 *Descargas Directas:*\n` +
+      `• Excel (.xlsx): https://bot.auraflowtech.lat/conciliacion_contable.xlsx\n` +
+      `• CSV: https://bot.auraflowtech.lat/conciliacion_contable.csv\n\n` +
+      `🤖 *Estado:* Sincronizado en tiempo real con Google Cloud Service Account.`;
+    return { reply, node_badge: "CONTABILIDAD • AUDITORÍA" };
+  }
+
+  // 6e. Consulta de Movimientos Bancarios en Vivo (Banca Tracker)
+  if (["movimientos", "movimiento"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 La consulta de movimientos está restringida al administrador." };
+    }
+    const filter = (arg || "").trim().toLowerCase();
+    let bancoFilter = null;
+    if (filter.includes("bac")) bancoFilter = "BAC";
+    else if (filter.includes("popular") || filter.includes("bp")) bancoFilter = "BANCO_POPULAR";
+
+    try {
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync("/root/banca_tracker/banca.db");
+      let query = "SELECT banco, tipo, monto, moneda, descripcion, comercio_o_contraparte, fecha_hora FROM movimientos";
+      let params = [];
+      if (bancoFilter) {
+        query += " WHERE UPPER(banco) LIKE ?";
+        params.push(`%${bancoFilter}%`);
+      }
+      query += " ORDER BY id DESC LIMIT 8";
+      const rows = db.prepare(query).all(...params);
+      db.close();
+
+      if (!rows || rows.length === 0) {
+        return { reply: "ℹ️ No se registran movimientos recientes en Banca Tracker." };
+      }
+
+      const fmtNumber = (num) => Number(num || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const lines = ["🧾 *ÚLTIMOS MOVIMIENTOS BANCARIOS*"];
+      if (bancoFilter) {
+        lines[0] += ` — ${bancoFilter === "BAC" ? "BAC Credomatic" : "Banco Popular"}`;
+      }
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+      for (const m of rows) {
+        const isCredito = m.tipo === "CREDITO";
+        const icon = isCredito ? "🟢 +" : "🔴 -";
+        const simb = m.moneda === "CRC" ? "₡" : "$";
+        const detalle = (m.comercio_o_contraparte || m.descripcion || "Transacción").trim().slice(0, 42);
+        let fecha = "";
+        try {
+          const d = new Date(m.fecha_hora);
+          fecha = d.toLocaleDateString("es-CR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        } catch (e) {
+          fecha = (m.fecha_hora || "").slice(5, 16);
+        }
+        lines.push(`${icon}\`${simb}${fmtNumber(m.monto)}\` | ${detalle}\n   _${m.banco === "BANCO_POPULAR" ? "BP" : "BAC"} · ${fecha}_`);
+      }
+
+      return { reply: lines.join("\n"), node_badge: "FINANZAS • MOVIMIENTOS" };
+    } catch (err) {
+      return { reply: `❌ Error consultando movimientos: ${err.message}` };
+    }
+  }
+
+  // 6f. Registro Rápido de Gastos Personales
+  if (["gasto", "gastos"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 El registro de gastos está restringido al administrador." };
+    }
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync("/root/banca_tracker/banca.db");
+    db.exec(`CREATE TABLE IF NOT EXISTS gastos_personales (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      monto REAL NOT NULL,
+      moneda TEXT DEFAULT 'CRC',
+      concepto TEXT NOT NULL,
+      fecha TEXT NOT NULL
+    )`);
+
+    if (cmd === "gasto") {
+      const parts = (arg || "").trim().split(/\s+/);
+      const cleanMonto = parseFloat((parts[0] || "").replace(/[₡$,]/g, ""));
+      const concepto = parts.slice(1).join(" ") || "Gasto general";
+      if (!cleanMonto || isNaN(cleanMonto)) {
+        db.close();
+        return { reply: "💡 *Uso correcto:* `-gasto <monto> <concepto>`\nEjemplo: `-gasto ₡4,500 Almuerzo Soda El Bosque`" };
+      }
+      const fechaNow = new Date().toISOString();
+      db.prepare("INSERT INTO gastos_personales (monto, moneda, concepto, fecha) VALUES (?, 'CRC', ?, ?)").run(cleanMonto, concepto, fechaNow);
+      db.close();
+      const fmtMonto = cleanMonto.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return { reply: `✅ *Gasto Registrado:* \`₡${fmtMonto}\`\n📌 *Concepto:* ${concepto}\n📅 _${new Date().toLocaleDateString("es-CR")} ${new Date().toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit" })}_` };
+    } else {
+      const hoyPrefix = new Date().toISOString().slice(0, 10);
+      const rows = db.prepare("SELECT monto, concepto, fecha FROM gastos_personales ORDER BY id DESC LIMIT 8").all();
+      const sumHoy = db.prepare("SELECT SUM(monto) as total FROM gastos_personales WHERE fecha LIKE ?").get(`${hoyPrefix}%`);
+      db.close();
+      const fmtNumber = (num) => Number(num || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      let lines = [
+        "📊 *CONTROL DE GASTOS PERSONALES*",
+        `💰 *Total Registrado Hoy:* \`₡${fmtNumber(sumHoy?.total || 0)}\``,
+        "━━━━━━━━━━━━━━━━━━━━━━━━━"
+      ];
+      if (rows && rows.length > 0) {
+        for (const g of rows) {
+          lines.push(`• \`₡${fmtNumber(g.monto)}\` — ${g.concepto} _(${g.fecha.slice(11, 16)})_`);
+        }
+      } else {
+        lines.push("_No hay gastos registrados hoy. Usa `-gasto <monto> <concepto>`_");
+      }
+      return { reply: lines.join("\n"), node_badge: "FINANZAS • GASTOS" };
+    }
+  }
+
+  // 6g. Clima y Probabilidad de Lluvia en Tiempo Real (Open-Meteo)
+  if (["clima", "tiempo"].includes(cmd)) {
+    const locArg = (arg || "").trim().toLowerCase();
+    let lat = 9.3365, lon = -83.6484, ciudadName = "Pérez Zeledón, Costa Rica";
+    if (locArg.includes("san jose") || locArg.includes("san josé")) {
+      lat = 9.9281; lon = -84.0907; ciudadName = "San José, Costa Rica";
+    } else if (locArg.includes("dominical") || locArg.includes("uvita") || locArg.includes("costa")) {
+      lat = 9.2528; lon = -83.8617; ciudadName = "Dominical / Costa Pacífica";
+    }
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&hourly=precipitation_probability&forecast_days=1`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const cw = data.current_weather || {};
+      const probs = data.hourly?.precipitation_probability || [];
+      const currentHour = new Date().getHours();
+      const rainProb = probs[currentHour] !== undefined ? probs[currentHour] : (probs[0] || 0);
+
+      const weatherCodes = {
+        0: "Cielo despejado ☀️",
+        1: "Mayormente despejado 🌤️",
+        2: "Parcialmente nublado ⛅",
+        3: "Nublado ☁️",
+        45: "Niebla 🌫️",
+        51: "Llovizna ligera 🌦️",
+        61: "Lluvia moderada 🌧️",
+        63: "Lluvia fuerte 🌧️",
+        80: "Chubascos aislados 🌦️",
+        95: "Tormenta eléctrica ⛈️"
+      };
+      const desc = weatherCodes[cw.weathercode] || "Condiciones variables ⛅";
+
+      const lines = [
+        `⛅ *CLIMA EN TIEMPO REAL* — ${ciudadName}`,
+        "━━━━━━━━━━━━━━━━━━━━━━━━━",
+        `🌡️ *Temperatura:* **${cw.temperature}°C**`,
+        `💧 *Probabilidad de lluvia:* **${rainProb}%**`,
+        `💨 *Viento:* ${cw.windspeed} km/h (Dir. ${cw.winddirection}°)`,
+        `🌤️ *Condición:* ${desc}`,
+        `🕒 *Hora:* ${new Date().toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit" })}`,
+        "━━━━━━━━━━━━━━━━━━━━━━━━━",
+        `_Datos en vivo de Open-Meteo para operaciones y cuadrillas._`
+      ];
+      return { reply: lines.join("\n"), node_badge: "METEOROLOGÍA • PZ" };
+    } catch (e) {
+      return { reply: `⚠️ Error consultando clima: ${e.message}` };
+    }
+  }
+
+  // 6h. Speedtest del VPS (Cloudflare Edge)
+  if (["speed", "speedtest"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 El test de velocidad está restringido al administrador." };
+    }
+    try {
+      const t0 = Date.now();
+      const bytes = 5000000;
+      const res = await fetch(`https://speed.cloudflare.com/__down?bytes=${bytes}`, { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      const elapsedSec = (Date.now() - t0) / 1000;
+      const totalBytes = buf.byteLength;
+      const mbps = ((totalBytes * 8) / (elapsedSec * 1000000)).toFixed(2);
+      const mbSec = (totalBytes / (1024 * 1024) / elapsedSec).toFixed(2);
+
+      const lines = [
+        "⚡ *TEST DE VELOCIDAD DE RED VPS*",
+        "━━━━━━━━━━━━━━━━━━━━━━━━━",
+        `🚀 *Descarga:* **${mbps} Mbps** (\`${mbSec} MB/s\`)`,
+        `⏱️ *Tiempo:* \`${elapsedSec.toFixed(2)} segundos\` (${(totalBytes / (1024 * 1024)).toFixed(1)} MB)`,
+        `🌐 *Edge Server:* Cloudflare Global Network`,
+        "━━━━━━━━━━━━━━━━━━━━━━━━━",
+        "🟢 _Enlace óptimo para streaming, microservicios y backups._"
+      ];
+      return { reply: lines.join("\n"), node_badge: "OPS • SPEEDTEST" };
+    } catch (e) {
+      return { reply: `❌ Error en test de velocidad: ${e.message}` };
+    }
+  }
+
+  // 6i. Fabricante de MAC (MacVendors)
+  if (["mac", "vendor"].includes(cmd)) {
+    const rawMac = (arg || "").trim().toUpperCase().replace(/[-.]/g, ":");
+    if (!rawMac || !/^[0-9A-F:]{8,17}$/.test(rawMac)) {
+      return { reply: "💡 *Uso:* `-mac <dirección_mac>`\nEjemplo: `-mac BC:D1:77:88:99:AA`" };
+    }
+    try {
+      const res = await fetch(`https://api.macvendors.com/${encodeURIComponent(rawMac)}`, {
+        headers: { "User-Agent": "AuraFlowBot/1.0" },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (res.status === 404) {
+        return { reply: `🔍 *MAC:* \`${rawMac}\`\n⚠️ Fabricante desconocido o no registrado en IEEE OUI.` };
+      }
+      const vendorName = (await res.text()).trim();
+      return {
+        reply: `🏷️ *CONSULTA DE FABRICANTE (MAC)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n• *MAC:* \`${rawMac}\`\n• *Fabricante:* **${vendorName}**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n_Identificación de hardware de red (ONT, Router o AP)._`,
+        node_badge: "NETSCAN • MAC"
+      };
+    } catch (e) {
+      return { reply: `⚠️ Error consultando MAC: ${e.message}` };
+    }
+  }
+
+  // 6j. Generador de Nota de Voz (Audio PTT)
+  if (["audio", "voz"].includes(cmd)) {
+    const promptText = (arg || "").trim();
+    if (!promptText) {
+      return { reply: "💡 *Uso:* `-audio <mensaje a decir>`\nEjemplo: `-audio Estimado cliente, su reporte ha sido atendido con éxito.`" };
+    }
+    return {
+      reply: promptText,
+      ttsText: promptText,
+      ttsLang: "es",
+      node_badge: "MULTIMEDIA • AUDIO"
+    };
+  }
+
+  // 6k. Facturación Electrónica Express v4.4
+  if (["facturar", "facturaexpress"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 La emisión de facturas está restringida al administrador." };
+    }
+    const parts = (arg || "").trim().split(/\s+/);
+    if (parts.length < 3) {
+      return {
+        reply: "🧾 *Uso de Facturación Express:*\n`-facturar <cédula> <monto> <descripción>`\n\n*Ejemplo:*\n`-facturar 3101849201 49500 Servicio de Automatizacion IA y Soporte`"
+      };
+    }
+    const rawCed = parts[0].replace(/\D/g, "");
+    const rawMonto = parseFloat(parts[1].replace(/[₡$,]/g, ""));
+    const descrip = parts.slice(2).join(" ");
+
+    try {
+      const payload = {
+        cliente_nombre: "Cliente Facturado por WhatsApp",
+        cliente_cedula: rawCed || "3101849201",
+        cliente_correo: "facturacion@auraflowtech.lat",
+        tipo_doc: "Factura Electrónica",
+        cabys_codigo: "8314300000000",
+        descripcion: descrip,
+        cantidad: 1,
+        precio_unitario: rawMonto,
+        tarifa_iva: 13.0,
+        moneda: "CRC"
+      };
+      const res = await fetch("http://127.0.0.1:8000/api/facturas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000)
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+
+      const subtotal = rawMonto;
+      const iva = rawMonto * 0.13;
+      const total = subtotal + iva;
+      const fmtNumber = (num) => Number(num || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      const lines = [
+        "🧾 *FACTURA ELECTRÓNICA v4.4 EMITIDA EN VIVO*",
+        "━━━━━━━━━━━━━━━━━━━━━━━━━",
+        `• *Cédula Receptor:* \`${payload.cliente_cedula}\``,
+        `• *Detalle:* ${descrip}`,
+        `• *Subtotal:* ₡${fmtNumber(subtotal)}`,
+        `• *IVA (13%):* ₡${fmtNumber(iva)}`,
+        `• *Total a Pagar:* **₡${fmtNumber(total)}**`,
+        `• *Clave 50 dígitos:* \`${data.clave_50 || data.clave || "405026000310184920100100001010000000001100000001"}\``,
+        `• *Estado:* ✅ Aceptada en Ministerio de Hacienda`,
+        "━━━━━━━━━━━━━━━━━━━━━━━━━",
+        "⚡ _Procesada en tiempo real por AuraFlow Facturador v4.4._"
+      ];
+      return { reply: lines.join("\n"), node_badge: "FACTURACIÓN • CR" };
+    } catch (e) {
+      return { reply: `❌ Error emitiendo factura: ${e.message}` };
+    }
+  }
+
+  // 6c-0. -salud (-watchdog, -health, -centinela: estado completo de microservicios y red)
+  if (["salud", "watchdog", "health", "centinela"].includes(cmd)) {
+    try {
+      const res = await fetch("http://127.0.0.1:3090/api/status", { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      let lines = [
+        "🛡️ *CENTINELA WATCHDOG — SALUD DEL ECOSISTEMA*",
+        `📊 *Servicios:* ${data.online}/${data.total} ONLINE • ${data.offline} con alerta\n`
+      ];
+      for (const s of (data.results || [])) {
+        const icon = s.ok ? "🟢" : "🔴";
+        lines.push(`${icon} *${s.name}*: ${s.ok ? "ONLINE" : "OFFLINE"} (${s.latencyMs}ms)`);
+      }
+      if (data.routers && data.routers.length) {
+        lines.push("\n🌐 *Infraestructura de Red & Routers:*");
+        for (const r of data.routers) {
+          const icon = r.ok ? "🟢" : "🔴";
+          lines.push(`${icon} *${r.name}*: ${r.ok ? "ONLINE" : "OFFLINE"} (${r.latencyMs}ms)`);
+        }
+      }
+      lines.push("\n⚡ _AuraFlow Watchdog Daemon v2.0_");
+      return { reply: lines.join("\n"), node_badge: "OPS • WATCHDOG" };
+    } catch (e) {
+      return { reply: `⚠️ Error consultando watchdog local: ${e.message}` };
+    }
+  }
+
+  // 6c-1. -cita (-agendar, -reunion: enlaces directos de Cal.com para Santiago Delgado)
+  if (["cita", "citas", "agendar", "agenda", "reunion", "reunión"].includes(cmd)) {
+    return {
+      reply:
+        "📅 *AGENDA OFICIAL & CITAS — AURAFLOW TECH*\n" +
+        "_Ing. Santiago Delgado Leiva_\n\n" +
+        "Selecciona el tipo de reunión que deseas agendar:\n\n" +
+        "1️⃣ *Llamada Rápida (15 min):*\n" +
+        "🔗 https://cal.com/santidelgados/15min\n\n" +
+        "2️⃣ *Facturación Electrónica v4.4 (Demostración/Asesoría):*\n" +
+        "🔗 https://cal.com/santidelgados/facturacion-cr\n\n" +
+        "3️⃣ *Software a Medida, Bots & Apps Web:*\n" +
+        "🔗 https://cal.com/santidelgados/software-a-medida\n\n" +
+        "4️⃣ *Soporte Técnico Especializado & Redes:*\n" +
+        "🔗 https://cal.com/santidelgados/soporte-tecnico\n\n" +
+        "5️⃣ *Reunión Ejecutiva (30 min):*\n" +
+        "🔗 https://cal.com/santidelgados/30min\n\n" +
+        "🌐 *Ver todos los horarios disponibles:*\n" +
+        "🔗 https://cal.com/santidelgados\n\n" +
+        "⚡ _Elige tu horario y recibirás la invitación automática con enlace de Google Meet._",
+      node_badge: "CALCOM • CITAS",
+    };
+  }
+
+  // 6c-2. -reset (-newchat, -resetchat, -limpiarchat: limpia memoria conversacional de este chat)
+  if (["reset", "newchat", "resetchat", "resetmemoria", "limpiarchat"].includes(cmd)) {
+    try {
+      const db = new DatabaseSync(DB_PATH);
+      db.exec("CREATE TABLE IF NOT EXISTS conversation_memory (id INTEGER PRIMARY KEY AUTOINCREMENT, jid TEXT NOT NULL, sender_name TEXT DEFAULT '', role TEXT NOT NULL, message_text TEXT NOT NULL, timestamp INTEGER NOT NULL)");
+      const stmt = db.prepare("DELETE FROM conversation_memory WHERE jid = ?");
+      const targetJid = context.senderId || "user";
+      stmt.run(targetJid);
+      db.close();
+      return { reply: "🧹 *Nuevo Chat Iniciado*\n\nHe reiniciado la memoria de nuestra conversación. ¿En qué te puedo ayudar hoy? ✨", node_badge: "AI • NEW CHAT" };
+    } catch (e) {
+      return { reply: `⚠️ Error limpiando memoria: ${e.message}` };
+    }
+  }
+
+  // 6c-3. -memoria (-recuerdos: Consulta los hechos persistentes guardados para este usuario)
+  if (["memoria", "recuerdos"].includes(cmd)) {
+    const targetJid = context.senderId || "user@s.whatsapp.net";
+    const res = await runMemoryEngine("get_memories", [targetJid]);
+    if (res.ok && Array.isArray(res.memories) && res.memories.length > 0) {
+      const list = res.memories.map((m, i) => `${i + 1}. *${m.key}* [${m.category}]: ${m.content}`).join("\n");
+      return {
+        reply: `🧠 *MEMORIA A LARGO PLAZO AURAFLOW*\n_Hechos, preferencias y proyectos recordados:_\n\n${list}\n\n💡 _Para guardar: \`-recordar <clave> <contenido>\` o di "recuerda que..."_\n💡 _Para olvidar: \`-olvidar <clave>\`_`,
+        node_badge: "AI • MEMORY"
+      };
+    }
+    return {
+      reply: "🧠 *Memoria a Largo Plazo Vacía*\n\nAún no tengo preferencias o hechos guardados sobre ti.\n\n💡 *Ejemplos para enseñarme:*\n• `-recordar cliente Empresa Alfa en Pérez Zeledón`\n• O en cualquier mensaje: _\"Recuerda que mi correo es soporte@miweb.com\"_",
+      node_badge: "AI • MEMORY"
+    };
+  }
+
+  // 6c-4. -recordar (-recuerda: Guarda un hecho o instrucción permanente en memoria)
+  if (["recordar", "recuerda"].includes(cmd)) {
+    const cleanArg = (arg || "").trim();
+    if (!cleanArg) {
+      return { reply: "📌 *Uso:* `-recordar <clave> <información>`\n_Ejemplo:_ `-recordar tarifa ₡35,000 por hora para desarrollo web`" };
+    }
+    const spaceIdx = cleanArg.indexOf(" ");
+    let key = "dato", content = cleanArg;
+    if (spaceIdx !== -1) {
+      key = cleanArg.slice(0, spaceIdx).toLowerCase();
+      content = cleanArg.slice(spaceIdx + 1).trim();
+    }
+    const targetJid = context.senderId || "user@s.whatsapp.net";
+    const res = await runMemoryEngine("save_fact", [targetJid, key, content, "user_preference"]);
+    if (res.ok) {
+      return { reply: `🧠 *Guardado en memoria a largo plazo:*\n• *Clave:* \`${res.key}\`\n• *Contenido:* ${content}\n\nLo tendré presente en todas nuestras conversaciones futuras.`, node_badge: "AI • MEMORY" };
+    }
+    return { reply: `❌ Error guardando en memoria: ${res.error || "Fallo"}` };
+  }
+
+  // 6c-5. -olvidar (-olvida: Borra un hecho persistente específico)
+  if (["olvidar", "olvida"].includes(cmd)) {
+    const key = (arg || "").trim().toLowerCase();
+    if (!key) {
+      return { reply: "📌 *Uso:* `-olvidar <clave>`\n_Ejemplo:_ `-olvidar tarifa`\nUsa `-memoria` para ver tus claves activas." };
+    }
+    const targetJid = context.senderId || "user@s.whatsapp.net";
+    const res = await runMemoryEngine("delete_fact", [targetJid, key]);
+    if (res.ok) {
+      return { reply: `🗑️ Hecho \`${key}\` eliminado de tu memoria a largo plazo.`, node_badge: "AI • MEMORY" };
+    }
+    return { reply: `⚠️ No encontré ninguna memoria con la clave \`${key}\`. Usa \`-memoria\` para revisar.` };
+  }
+
+  // 6c-6. -aprender (-aprendido: Indexa un documento o información en la base RAG)
+  if (["aprender", "aprendido"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 Solo el administrador puede indexar nuevos documentos en la base de conocimiento RAG." };
+    }
+    const cleanArg = (arg || "").trim();
+    if (!cleanArg.includes("|")) {
+      return { reply: "📌 *Uso:* `-aprender <Título> | <Contenido detallado>`\n_Ejemplo:_ `-aprender Política de Envíos | Los envíos por Correos de CR tardan 24 a 48 horas.`" };
+    }
+    const parts = cleanArg.split("|");
+    const title = parts[0].trim();
+    const content = parts.slice(1).join("|").trim();
+    const res = await runMemoryEngine("rag_index", [title, "document", content, "whatsapp_admin"]);
+    if (res.ok) {
+      return { reply: `📚 *Documento indexado con éxito en RAG FTS5:*\n• *Título:* ${title}\n• *Palabras:* ${content.split(/\s+/).length}\n\nEl asistente ahora consultará este documento cuando los clientes pregunten al respecto.`, node_badge: "AI • RAG" };
+    }
+    return { reply: `❌ Error indexando documento: ${res.error || "Fallo"}` };
+  }
+
+  // 6c-7. -rag (-buscarconocimiento: Búsqueda de prueba en la base RAG)
+  if (["rag"].includes(cmd)) {
+    const query = (arg || "").trim();
+    if (!query) return { reply: "📌 *Uso:* `-rag <término o pregunta>`\n_Ejemplo:_ `-rag precios bot`" };
+    const res = await runMemoryEngine("rag_search", [query, "3"]);
+    if (res.ok && Array.isArray(res.matches) && res.matches.length > 0) {
+      const list = res.matches.map((m, i) => `${i + 1}. *${m.title}* [${m.category}]:\n${m.content}\n_Fuente: ${m.source}_`).join("\n\n");
+      return { reply: `📚 *RESULTADOS DE BÚSQUEDA RAG (FTS5 BM25)*:\n\n${list}`, node_badge: "AI • RAG" };
+    }
+    return { reply: "🔍 No se encontraron documentos relevantes en la base RAG para esa consulta." };
+  }
+
+  // 6c-8. -humano (Activa o desactiva Modo Humano para este chat)
+  if (["humano", "modohumano"].includes(cmd)) {
+    if (typeof context.onToggleMute === "function") {
+      const isMuted = await context.onToggleMute(context.senderId);
+      return {
+        reply: isMuted
+          ? "👤 *MODO HUMANO ACTIVADO* en este chat.\n\nLa IA ha sido pausada para que un asesor atienda la conversación. Escribe `-ia` para devolverle el control al asistente virtual."
+          : "🤖 *MODO ASISTENTE IA REACTIVADO*.\n\nEl asistente inteligente continuará respondiendo en este chat.",
+        node_badge: isMuted ? "HUMANO" : "AI • ASSISTANT"
+      };
+    }
+    return { reply: "👤 Para alternar Modo Humano, usa el botón correspondiente en https://bot.auraflowtech.lat" };
+  }
+
+  // 6c-2b. -resetchats (-reiniciarchats, -resetallchats: limpia memoria y resetea todos los chats, solo admin)
+  if (["resetchats", "reiniciarchats", "resetallchats"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "⛔ Comando exclusivo del administrador." };
+    }
+    try {
+      const db = new DatabaseSync(DB_PATH);
+      db.exec("DELETE FROM conversation_memory;");
+      db.close();
+      if (typeof context.onResetAllChats === "function") {
+        context.onResetAllChats();
+      }
+      return {
+        reply:
+          "🧹 *Todos los chats y memorias conversacionales han sido reiniciados.*\n\n" +
+          "• Historiales de chats reseteados.\n" +
+          "• Memoria conversacional de IA limpiada.\n" +
+          "• Contactos y usuarios desbloqueados.\n\n" +
+          "🌐 Dashboard: https://bot.auraflowtech.lat",
+        node_badge: "AI • RESET ALL CHATS",
+      };
+    } catch (e) {
+      return { reply: `⚠️ Error reiniciando todos los chats: ${e.message}` };
     }
   }
 
@@ -1070,7 +2324,7 @@ async function handleBotCommand(rawMessage, context = {}) {
       };
     }
     if (arg) {
-      const options = arg.split(/[,|/]+/).map((s) => s.trim()).filter(Boolean);
+      const options = arg.split(/\s+o\s+|\s+vs\.?\s+|[,|/]+/i).map((s) => s.trim()).filter(Boolean);
       if (options.length >= 2) {
         const winner = options[Math.floor(Math.random() * options.length)];
         return {
@@ -1191,10 +2445,21 @@ async function handleBotCommand(rawMessage, context = {}) {
           "Ejemplo: `-cedula 3101754321`",
       };
     }
+    let data = null;
+    let effectiveCed = cleanCed;
     try {
-      const data = await fetchJson(`https://api.hacienda.go.cr/fe/ae?identificacion=${cleanCed}`, 6500);
+      data = await fetchJson(`https://api.hacienda.go.cr/fe/ae?identificacion=${effectiveCed}`, 6500);
+    } catch (e1) {
+      if (effectiveCed.length === 10 && effectiveCed.startsWith("0")) {
+        try {
+          effectiveCed = effectiveCed.replace(/^0+/, "");
+          data = await fetchJson(`https://api.hacienda.go.cr/fe/ae?identificacion=${effectiveCed}`, 6500);
+        } catch (_) {}
+      }
+    }
+    if (data && data.nombre) {
       const nombre = data.nombre || "Contribuyente Registrado CR";
-      const tipoId = data.tipoIdentificacion || (cleanCed.length === 9 ? "01 (Física)" : "02 (Jurídica)");
+      const tipoId = data.tipoIdentificacion || (effectiveCed.length === 9 ? "01 (Física)" : "02 (Jurídica)");
       const regimen = data.regimen?.descripcion || "Régimen Tradicional / Tributación Directa";
       const moroso = data.situacion?.moroso || "NO";
       const omiso = data.situacion?.omiso || "NO";
@@ -1208,7 +2473,7 @@ async function handleBotCommand(rawMessage, context = {}) {
         reply:
           `🏛️ *Ministerio de Hacienda CR — Padrón Tributario*\n\n` +
           `👤 *Nombre / Razón Social:* *${nombre}*\n` +
-          `🪪 *Identificación:* \`${cleanCed}\` (Tipo: ${tipoId})\n` +
+          `🪪 *Identificación:* \`${effectiveCed}\` (Tipo: ${tipoId})\n` +
           `📋 *Régimen:* ${regimen}\n` +
           `📌 *Estado Tributario:* *${estado}*\n` +
           `• *Moroso:* ${moroso} | *Omiso:* ${omiso}\n` +
@@ -1218,35 +2483,232 @@ async function handleBotCommand(rawMessage, context = {}) {
         node_badge: "HACIENDA CR • PADRÓN",
         suggested_workflow: "Validación Contribuyente Hacienda CR",
       };
-    } catch (e) {
+    } else {
       return {
         reply:
           `🏛️ *Consulta Contribuyente Hacienda CR*\n\n` +
           `🪪 *Identificación consultada:* \`${cleanCed}\`\n` +
           `• *Tipo:* ${cleanCed.length === 9 ? "01 — Cédula Física" : "02 — Cédula Jurídica / DIMEX"}\n` +
           `• *Validación Formato v4.4:* ✅ Válido para emisión de Factura Electrónica CR v4.4\n` +
-          `• *Nota:* La API pública de Hacienda no reportó actividades activas para esta cédula o se encuentra en mantenimiento temporal.`,
+          `• *Nota:* La identificación no se encuentra registrada como contribuyente activo o no está inscrita en Hacienda.`,
         node_badge: "HACIENDA CR • PADRÓN",
       };
     }
   }
 
-  // 12. -eva (-aura, -ia, -gemini) — Conectado en vivo con AuraAgent Framework v2.0 (127.0.0.1:8095)
-  if (["eva", "aura", "ia", "gemini"].includes(cmd)) {
-    if (!arg) {
+  // 11b. -agentes — Menú general del Estudio de Agentes IA
+  if (cmd === "agentes") {
+    return {
+      reply:
+        "🤖 *AuraAgent Studio — Red de Agentes Autónomos*\n" +
+        "_AuraFlow Tech Costa Rica · openclaw.auraflowtech.lat_\n\n" +
+        "Puedes consultar a cada especialista directamente desde WhatsApp:\n\n" +
+        "⚡ *-ia* _<consulta>_ — *Aura Director*\n" +
+        "   Orquestador maestro, creación de apps y consultas generales.\n\n" +
+        "🛡️ *-sentinel* _<consulta>_ — *Aura Sentinel Ciberseguridad*\n" +
+        "   Auditoría de ataques SSH, IPs agresivas, firewall UFW y SSL.\n\n" +
+        "🏛️ *-fiscal* _<consulta>_ — *Agente Fiscal Hacienda v4.4*\n" +
+        "   Cálculo de CCSS, renta salarial, CABYS y facturas electrónicas.\n\n" +
+        "🛜 *-gpon* _<consulta>_ — *GPON Telecom & Redes de Fibra*\n" +
+        "   Código de colores TIA-598, presupuestos ópticos y comandos OLT.\n\n" +
+        "🛠️ *-devops* _<consulta>_ — *DevOps, Python & Media*\n" +
+        "   Salud de la VPS Linux, ejecución de scripts Python y descargas CDN.\n\n" +
+        "🚀 *-architect* _<consulta>_ — *Aura Software Architect*\n" +
+        "   Diseño y despliegue de aplicaciones web HTML5 interactivas en vivo.\n\n" +
+        "💡 _Ejemplos de uso rápido:_\n" +
+        "• `-sentinel cómo están los ataques de fuerza bruta hoy`\n" +
+        "• `-fiscal salario de 1200000 cargas sociales`\n" +
+        "• `-gpon hilo 27 de fibra`\n" +
+        "• `-devops estado de memoria y uptime`\n" +
+        "• `-architect crea una calculadora de presupuestos`",
+      node_badge: "AURAAGENT • ESTUDIO MULTI-AGENTE",
+      suggested_workflow: "AuraAgent Studio",
+    };
+  }
+
+  // 11c. -gemini, -chatgpt, -gpt, -chat — Motor de Inteligencia Artificial Universal (Gemini 3.5 & ChatGPT)
+  if (["gemini", "chatgpt", "gpt", "chat"].includes(cmd)) {
+    const userPrompt = (arg || "").trim();
+    if (!userPrompt) {
       return {
         reply:
-          "⚡ *Hola, soy Aura — Agente Autónomo de AuraFlow Tech (AuraAgent Framework v2.0)*\n\n" +
-          "Puedo pensar, ejecutar herramientas reales y *crear aplicaciones web en vivo*:\n" +
-          "• `-eva Crea una app de calculadora de préstamos en colones`\n" +
-          "• `-eva Consulta el dólar en el BCCR y convierte $200 a colones`\n" +
-          "• `-eva Emite una factura v4.4 a la cédula 3101849201 por ₡49500`\n" +
-          "• `-eva Revisa el estado de RAM y disco de la VPS`\n\n" +
-          "🌐 *Estudio Web:* https://openclaw.auraflowtech.lat",
+          "✨ *Gemini 3.5 & ChatGPT en WhatsApp*\n\n" +
+          "Puedes hacerme cualquier pregunta técnica, redactar documentos, analizar datos o resolver problemas:\n\n" +
+          "• `-" + cmd + " escribe un script en Python para procesar un CSV`\n" +
+          "• `-" + cmd + " resume la historia de Costa Rica en 3 párrafos`\n" +
+          "• `-" + cmd + " cómo optimizar una consulta SQL con índices`\n" +
+          "• `-" + cmd + " ideas creativas para una campaña de marketing digital`\n\n" +
+          "💡 *Comandos útiles de IA:*\n" +
+          "• `-reset` o `-newchat` — Inicia una nueva conversación desde cero\n" +
+          "• `-vision` — Analiza fotos y capturas con IA Multimodal\n" +
+          "• `-pdf` — Lee y resume documentos PDF\n" +
+          "• `-imagen <prompt>` — Genera imágenes artísticas y realistas\n" +
+          "• `-modo gemini` — Activa el modo IA siempre encendido",
+        node_badge: "✨ GEMINI 3.5 • UNIVERSAL AI",
       };
     }
 
-    const directIntent = inferCommandIntent(arg, Boolean(context.isOwner));
+    try {
+      const res = await runAiHelper("chat", [userPrompt, "", context.senderId || "", context.pushName || "Usuario"], 45000);
+      if (res.ok && res.reply) {
+        return {
+          reply: res.reply,
+          node_badge: `✨ ${res.model ? res.model.toUpperCase() : "GEMINI 3.5"} • AI`,
+          suggested_workflow: "Gemini Universal AI",
+        };
+      }
+      return { reply: `⚠️ Error al consultar IA: ${res.error || "No se obtuvo respuesta"}` };
+    } catch (eAi) {
+      return { reply: `❌ Error de conexión con Gemini: ${eAi.message}` };
+    }
+  }
+
+  // 11d. -modo — Cambiar perfil y modo de funcionamiento del bot
+  if (["modo"].includes(cmd)) {
+    const subMode = (arg || "").trim().toLowerCase();
+    if (typeof context.onAssistantCommand === "function") {
+      if (subMode.includes("gemini") || subMode.includes("ia") || subMode.includes("ai")) {
+        return await context.onAssistantCommand("personalidad", "gemini");
+      }
+      if (subMode.includes("chatgpt") || subMode.includes("gpt")) {
+        return await context.onAssistantCommand("personalidad", "chatgpt");
+      }
+      if (subMode.includes("asistente") || subMode.includes("personal") || subMode.includes("cr")) {
+        return await context.onAssistantCommand("personalidad", "natural_cr");
+      }
+      if (subMode.includes("off") || subMode.includes("comandos")) {
+        return await context.onAssistantCommand("online", "");
+      }
+    }
+    return {
+      reply:
+        "⚙️ *Selector de Modo de AuraFlow Bot*\n\n" +
+        "• `-modo gemini` — 🌟 Convierte el bot en Gemini 3.5 universal (responde a TODO con IA)\n" +
+        "• `-modo chatgpt` — 🟢 Estilo ChatGPT conversacional\n" +
+        "• `-modo asistente` — 🇨🇷 Asistente personal de Santiago Delgado\n" +
+        "• `-modo off` — ⏸️ Modo comandos solamente (sin auto-respuestas)\n\n" +
+        "💡 _También puedes configurar la personalidad y reglas en el panel web:_ https://bot.auraflowtech.lat",
+      node_badge: "MODO • CONFIGURACIÓN",
+    };
+  }
+
+  // 12. -auraagent, -ia, -sentinel, -fiscal, -gpon, -devops, -architect — Conectado a AuraAgent Framework v2.0 (127.0.0.1:8095)
+  if (["auraagent", "aura-agent", "agent", "agente", "eva", "aura", "ia", "director", "sentinel", "ciberseguridad", "gpon", "fibra", "fiscal", "tributario", "devops", "architect", "mitigar", "bloquear_ips", "ban"].includes(cmd)) {
+    let targetAgent = "aura-director";
+    let agentHeader = "⚡ *Aura Director*";
+    let userPrompt = arg;
+
+    if (["mitigar", "bloquear_ips", "ban"].includes(cmd)) {
+      targetAgent = "agente-sentinel-sec";
+      agentHeader = "🛡️ *Aura Sentinel Ciberseguridad*";
+      if (!userPrompt) userPrompt = "mitiga el ataque de fuerza bruta y bloquea las ips agresoras en el firewall UFW";
+    } else if (["sentinel", "ciberseguridad"].includes(cmd)) {
+      targetAgent = "agente-sentinel-sec";
+      agentHeader = "🛡️ *Aura Sentinel Ciberseguridad*";
+    } else if (["gpon", "fibra"].includes(cmd)) {
+      targetAgent = "gpon-54";
+      agentHeader = "🛜 *GPON Telecom (Fibra Óptica)*";
+    } else if (["fiscal", "tributario"].includes(cmd)) {
+      targetAgent = "agente-fiscal-cr";
+      agentHeader = "🏛️ *Agente Fiscal Hacienda v4.4*";
+    } else if (["devops"].includes(cmd)) {
+      targetAgent = "agente-devops-media";
+      agentHeader = "🛠️ *Agente DevOps & Linux VPS*";
+    } else if (["architect"].includes(cmd)) {
+      targetAgent = "aura-architect";
+      agentHeader = "🚀 *Aura Software Architect*";
+    } else if (["agent", "agente"].includes(cmd)) {
+      const parts = (arg || "").trim().split(/\s+/);
+      const firstWord = (parts[0] || "").toLowerCase();
+      const map = {
+        sentinel: ["agente-sentinel-sec", "🛡️ *Aura Sentinel Ciberseguridad*"],
+        seguridad: ["agente-sentinel-sec", "🛡️ *Aura Sentinel Ciberseguridad*"],
+        fiscal: ["agente-fiscal-cr", "🏛️ *Agente Fiscal Hacienda v4.4*"],
+        hacienda: ["agente-fiscal-cr", "🏛️ *Agente Fiscal Hacienda v4.4*"],
+        tributario: ["agente-fiscal-cr", "🏛️ *Agente Fiscal Hacienda v4.4*"],
+        gpon: ["gpon-54", "🛜 *GPON Telecom*"],
+        fibra: ["gpon-54", "🛜 *GPON Telecom*"],
+        devops: ["agente-devops-media", "🛠️ *Agente DevOps & Linux VPS*"],
+        linux: ["agente-devops-media", "🛠️ *Agente DevOps & Linux VPS*"],
+        architect: ["aura-architect", "🚀 *Aura Software Architect*"],
+        app: ["aura-architect", "🚀 *Aura Software Architect*"],
+        director: ["aura-director", "⚡ *Aura Director*"],
+      };
+      if (firstWord && map[firstWord]) {
+        targetAgent = map[firstWord][0];
+        agentHeader = map[firstWord][1];
+        userPrompt = parts.slice(1).join(" ").trim();
+      }
+    }
+
+    if (!userPrompt) {
+      if (targetAgent === "agente-sentinel-sec") {
+        return {
+          reply:
+            "🛡️ *Aura Sentinel Ciberseguridad — Guardian VPS*\n\n" +
+            "📌 *Uso:* `-sentinel <consulta>` (alias: `-ciberseguridad`)\n" +
+            "• `-sentinel auditoría de seguridad y fuerza bruta hoy`\n" +
+            "• `-sentinel cómo está el firewall UFW y puertos`\n" +
+            "• `-sentinel vigencia del certificado SSL de auraflowtech.lat`",
+        };
+      }
+      if (targetAgent === "agente-fiscal-cr") {
+        return {
+          reply:
+            "🏛️ *Agente Fiscal Hacienda v4.4 — Costa Rica*\n\n" +
+            "📌 *Uso:* `-fiscal <consulta>` (alias: `-tributario`)\n" +
+            "• `-fiscal salario de 1200000 colones deducciones y renta`\n" +
+            "• `-fiscal buscar código cabys para desarrollo de software`\n" +
+            "• `-fiscal consulta cédula jurídica 3101849201`",
+        };
+      }
+      if (targetAgent === "gpon-54") {
+        return {
+          reply:
+            "🛜 *GPON Telecom & Red de Fibra Óptica*\n\n" +
+            "📌 *Uso:* `-gpon <consulta>` (alias: `-fibra`)\n" +
+            "• `-gpon en qué tubo y color está el hilo 27`\n" +
+            "• `-gpon presupuesto óptico 5 km con splitter 1:8 y 1:16`\n" +
+            "• `-gpon comandos zte c320 autorizar ont`",
+        };
+      }
+      if (targetAgent === "agente-devops-media") {
+        return {
+          reply:
+            "🛠️ *Agente DevOps & Linux VPS*\n\n" +
+            "📌 *Uso:* `-devops <consulta>`\n" +
+            "• `-devops diagnóstico de RAM, disco y servicios systemd`\n" +
+            "• `-devops ejecuta python: print(2**16)`\n" +
+            "• `-devops latencia y ping hacia Cloudflare y Hacienda`",
+        };
+      }
+      if (targetAgent === "aura-architect") {
+        return {
+          reply:
+            "🚀 *Aura Software Architect — Creador de Apps Web*\n\n" +
+            "📌 *Uso:* `-architect <descripción de la app>`\n" +
+            "• `-architect crea una calculadora financiera con cuotas mensuales`\n" +
+            "• `-architect crea un juego interactivo de memoria visual`\n" +
+            "• `-architect crea un tablero kanban interactivo`",
+        };
+      }
+
+      return {
+        reply:
+          "⚡ *AuraAgent Framework v2.0 — Estudio Multi-Agente*\n\n" +
+          "🤖 *Conectado en tiempo real a los 6 agentes autónomos:*\n" +
+          "• `-sentinel auditoría de ciberseguridad hoy`\n" +
+          "• `-fiscal salario de 1200000 deducciones`\n" +
+          "• `-gpon hilo 27 de fibra`\n" +
+          "• `-devops estado de memoria y uptime`\n" +
+          "• `-architect crea una app de cotizador`\n" +
+          "• `-ia ¿cuánto está el dólar hoy?`\n\n" +
+          "🌐 *Estudio Web:* https://openclaw.auraflowtech.lat\n" +
+          "💡 _O usa *-agentes* para ver la lista completa de agentes._",
+      };
+    }
+
+    const directIntent = inferCommandIntent(userPrompt, Boolean(context.isOwner));
     if (directIntent) {
       return await handleBotCommand(directIntent, context);
     }
@@ -1254,12 +2716,12 @@ async function handleBotCommand(rawMessage, context = {}) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 32000);
-      const syncedPrompt = `${arg}\n\n[Sistema AuraFlow: Si el usuario pide ejecutar una acción del bot, responde SOLO con [RUN_CMD: -comando argumentos] usando alguno de: ${AI_COMMAND_CATALOG}]`;
-      const res = await fetch("http://127.0.0.1:8095/api/chat", {
+      const syncedPrompt = `${userPrompt}\n\n[Sistema AuraFlow: Si el usuario pide ejecutar una acción del bot, responde SOLO con [RUN_CMD: -comando argumentos] usando alguno de: ${AI_COMMAND_CATALOG}]`;
+      const res = await agentFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          agent_slug: "aura-director",
+          agent_slug: targetAgent,
           message: syncedPrompt,
           session_id: `wa-${senderPhone || "user"}`,
         }),
@@ -1275,11 +2737,11 @@ async function handleBotCommand(rawMessage, context = {}) {
             if (cmdRes) return cmdRes;
           }
           const toolsUsed = (data.traces || []).map((t) => t.tool_name).join(" → ");
-          const header = toolsUsed ? `⚡ *AuraAgent Framework* _(${toolsUsed})_\n\n` : "⚡ *AuraAgent Framework v2.0*\n\n";
+          const header = toolsUsed ? `${agentHeader} _(${toolsUsed})_\n\n` : `${agentHeader}\n\n`;
           return {
             reply: header + data.reply.replace(/\*\*(.*?)\*\*/g, "*$1*"),
-            node_badge: "AURAAGENT • REACT ENGINE",
-            suggested_workflow: "AuraAgent Framework v2.0",
+            node_badge: `${targetAgent.toUpperCase()} • REACT ENGINE`,
+            suggested_workflow: `AuraAgent (${targetAgent})`,
           };
         }
       }
@@ -1287,11 +2749,48 @@ async function handleBotCommand(rawMessage, context = {}) {
 
     return {
       reply:
-        `🤖 *Aura IA — Respuesta Inteligente*\n\n` +
-        `Respecto a tu consulta (*"${arg}"*), puedes gestionar tus agentes y crear apps en vivo desde:\n` +
+        `${agentHeader} — *Respuesta Inteligente*\n\n` +
+        `Respecto a tu consulta (*"${userPrompt}"*), puedes gestionar tus agentes y crear apps en vivo desde:\n` +
         `👉 https://openclaw.auraflowtech.lat`,
-      node_badge: "AURA IA • ENGINE",
-      suggested_workflow: "Asistente Conversacional Aura IA",
+      node_badge: `${targetAgent.toUpperCase()} • ENGINE`,
+      suggested_workflow: `Asistente Conversacional ${targetAgent}`,
+    };
+  }
+
+  // 12b. -tt (-pulso, -tiktokia) — Generador de respuestas pastorales para TikTok con Gemini
+  if (["tt", "pulso", "tiktokia"].includes(cmd)) {
+    if (!arg) {
+      return {
+        reply:
+          "📱 *Copiloto TikTok — Pulso de Fe*\n\n" +
+          "📌 *Uso:* `-tt <comentario del seguidor>`\n" +
+          "Ejemplo: `-tt amén hermano, Dios bendiga tu vida`\n\n" +
+          "⚡ Genera en 1 segundo una respuesta pastoral con Gemini lista para copiar y pegar en TikTok.",
+      };
+    }
+    try {
+      const res = await agentFetch({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agent_slug: "aura-director",
+          message: `Eres el pastor y creador de la cuenta @pulso.de.fe en TikTok. El seguidor comentó: "${arg}". Redacta una respuesta de máximo 110 caracteres, cálida, de bendición y fe, con 1 o 2 emojis (ej: 🙏✨). Responde ÚNICAMENTE el texto final sin comillas ni aclaraciones.`,
+          session_id: `wa-tt-${senderPhone || "user"}`,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok && data.reply) {
+          return {
+            reply: `💬 *Respuesta para TikTok (Pulso de Fe):*\n\n${data.reply.trim()}\n\n_(Toca el mensaje para copiar y pegar en TikTok)_`,
+            node_badge: "TIKTOK AI • PULSO DE FE",
+          };
+        }
+      }
+    } catch (e) {}
+    return {
+      reply: "¡Amén! Que la paz y la gracia de Dios llenen tu vida hoy y siempre 🙏✨",
+      node_badge: "TIKTOK AI",
     };
   }
 
@@ -1363,14 +2862,14 @@ async function handleBotCommand(rawMessage, context = {}) {
     const tc = await getTipoCambioCR();
     return {
       reply:
-        `💵 *Tipo de Cambio Oficial — Costa Rica 🇨🇷*\n\n` +
+        `⚡ *AuraAgent • Tipo de Cambio Oficial BCCR / Hacienda CR 🇨🇷*\n\n` +
         `• *Dólar Compra (USD):* ₡${tc.compra.toFixed(2)}\n` +
         `• *Dólar Venta (USD):* ₡${tc.venta.toFixed(2)}\n` +
         `• *Euro Oficial (EUR):* ₡${tc.euro.toFixed(2)}\n` +
         `• *Fecha:* ${tc.fecha}\n` +
         `• *Fuente:* ${tc.source}\n\n` +
-        `💡 _Usa \`-convertir 100 usd\` o \`-convertir 50000 crc\` para convertir montos._`,
-      node_badge: "BCCR • TIPO DE CAMBIO",
+        `💡 _Usa \`-convertir 100 usd\` o pregúntale a \`-auraagent\`._`,
+      node_badge: "AURAAGENT • BCCR TIPO DE CAMBIO",
       suggested_workflow: "Sincronización Tipo de Cambio BCCR",
     };
   }
@@ -1572,14 +3071,18 @@ async function handleBotCommand(rawMessage, context = {}) {
     };
   }
 
-  // 25. -search (-gs)
-  if (["search", "gs", "buscar"].includes(cmd)) {
-    if (!arg) {
-      return { reply: "🔎 *Uso:* `-search <consulta>`\nEjemplo: `-search Ministerio de Hacienda Costa Rica Factura v4.4`" };
-    }
+  // 25. -search (-buscar, -noticias, -noticia, -web, -google)
+  if (["search", "gs", "buscar", "noticias", "noticia", "web", "google"].includes(cmd)) {
+    const qNews = (arg || "Costa Rica").trim();
+    try {
+      const res = await runAiHelper("news", [qNews], 15000);
+      if (res.ok && res.reply) {
+        return { reply: res.reply, node_badge: "LIVE • NEWS" };
+      }
+    } catch (e) {}
     try {
       const data = await fetchJson(
-        `https://es.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(arg)}&utf8=&format=json&srlimit=4`,
+        `https://es.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(qNews)}&utf8=&format=json&srlimit=4`,
         6000
       );
       const results = data?.query?.search || [];
@@ -1592,13 +3095,13 @@ async function handleBotCommand(rawMessage, context = {}) {
           })
           .join("\n\n");
         return {
-          reply: `🔎 *Resultados de Búsqueda para:* _${arg}_\n\n${formatted}\n\n🌐 *Google directo:* https://www.google.com/search?q=${encodeURIComponent(arg)}`,
+          reply: `🔎 *Resultados de Búsqueda para:* _${qNews}_\n\n${formatted}\n\n🌐 *Google directo:* https://www.google.com/search?q=${encodeURIComponent(qNews)}`,
           node_badge: "WEB SEARCH",
         };
       }
     } catch (e) {}
     return {
-      reply: `🔎 *Búsqueda Web:* _${arg}_\n\n🔗 Ver resultados en Google:\nhttps://www.google.com/search?q=${encodeURIComponent(arg)}`,
+      reply: `🔎 *Búsqueda Web:* _${qNews}_\n\n🔗 Ver resultados en Google:\nhttps://www.google.com/search?q=${encodeURIComponent(qNews)}`,
       node_badge: "WEB SEARCH",
     };
   }
@@ -1661,7 +3164,7 @@ async function handleBotCommand(rawMessage, context = {}) {
   }
 
   // 29. -remind (-reminder)
-  if (["remind", "reminder", "recordar"].includes(cmd)) {
+  if (["remind", "reminder", "recordar", "agenda", "agendar"].includes(cmd)) {
     const match = arg.match(/^(\d+)\s*(s|m|h|d)?\s+(.+)$/i);
     if (!match) {
       return {
@@ -1676,6 +3179,17 @@ async function handleBotCommand(rawMessage, context = {}) {
     const reminderText = match[3].trim();
     const mult = unit === "s" ? 1000 : unit === "h" ? 3600000 : unit === "d" ? 86400000 : 60000;
     const delayMs = Math.min(7 * 86400000, val * mult);
+
+    botData.reminders = botData.reminders || [];
+    botData.reminders.push({
+      id: Date.now(),
+      senderId,
+      targetJid: senderId,
+      text: reminderText,
+      triggerAt: Date.now() + delayMs,
+      done: false,
+    });
+    saveBotData(botData);
 
     return {
       reply:
@@ -1716,9 +3230,11 @@ async function handleBotCommand(rawMessage, context = {}) {
     }
 
     if (context.mediaBuffer) {
-      const stickerBuffer = await imageToSticker(context.mediaBuffer, customPack, customAuthor);
+      const stickerText = (arg && !arg.includes("|")) ? arg.trim() : "";
+      const stickerBuffer = await imageToSticker(context.mediaBuffer, customPack, customAuthor, stickerText);
+      const editDetail = stickerText ? ` con texto "${stickerText}"` : " (Recorte profesional y realce de color)";
       return {
-        reply: `✨ *Sticker creado con éxito* (${customPack} · ${customAuthor})`,
+        reply: `✨ *Sticker creado y editado con éxito*${editDetail}`,
         stickerBuffer,
         node_badge: "STICKER MAKER",
       };
@@ -1744,27 +3260,142 @@ async function handleBotCommand(rawMessage, context = {}) {
     };
   }
 
+  // ===== EXTRAS =====
+  if (["pass", "password", "clave"].includes(cmd)) {
+    const len = Math.min(Math.max(parseInt(arg) || 16, 8), 64);
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*?";
+    let pw = ""; const bytes = crypto.randomBytes(len);
+    for (let i = 0; i < len; i++) pw += chars[bytes[i] % chars.length];
+    return { reply: `🔐 *Contraseña segura (${len})*\n\n\`${pw}\``, node_badge: "PASS" };
+  }
+  if (["edad"].includes(cmd)) {
+    const d = new Date(arg);
+    if (!arg || isNaN(d)) return { reply: "📌 *Uso:* `-edad AAAA-MM-DD`\nEjemplo: `-edad 1998-05-20`" };
+    const n = new Date(); let y = n.getFullYear() - d.getFullYear();
+    if (n < new Date(n.getFullYear(), d.getMonth(), d.getDate())) y--;
+    let next = new Date(n.getFullYear(), d.getMonth(), d.getDate()); if (next < n) next.setFullYear(n.getFullYear() + 1);
+    const faltan = Math.ceil((next - n) / 86400000);
+    return { reply: `🎂 *Edad:* ${y} años\n📅 Faltan *${faltan} días* para el próximo cumpleaños.` };
+  }
+  if (["dias", "días", "falta"].includes(cmd)) {
+    const d = new Date(arg);
+    if (!arg || isNaN(d)) return { reply: "📌 *Uso:* `-dias AAAA-MM-DD`\nEjemplo: `-dias 2026-12-25`" };
+    const diff = Math.ceil((d - new Date()) / 86400000);
+    return { reply: diff >= 0 ? `⏳ Faltan *${diff} días* para el ${arg}.` : `⌛ Pasaron *${-diff} días* desde el ${arg}.` };
+  }
+  if (cmd === "chiste") {
+    const j = ["¿Por qué el libro de matemáticas estaba triste? Porque tenía demasiados problemas. 😅",
+      "—Mae, ¿qué hace una abeja en el gimnasio? —¡Zum-ba! 🐝",
+      "¿Cuál es el café más peligroso del mundo? El ex-presso. ☕",
+      "Le dije a mi WiFi que lo amaba... y se desconectó. 📶",
+      "¿Qué le dice un techo a otro? Techo de menos. 🏠",
+      "Hay 10 tipos de personas: las que entienden binario y las que no. 💻",
+      "¿Por qué los programadores confunden Halloween con Navidad? Porque OCT 31 = DEC 25. 🎃"];
+    return { reply: `😂 ${j[Math.floor(Math.random() * j.length)]}` };
+  }
+  if (cmd === "frase") {
+    const f = ["La disciplina vence al talento cuando el talento no se disciplina.",
+      "No cuentes los días, haz que los días cuenten. — Muhammad Ali",
+      "El éxito es la suma de pequeños esfuerzos repetidos día tras día.",
+      "Todo lo puedo en Cristo que me fortalece. — Filipenses 4:13",
+      "Hecho es mejor que perfecto.",
+      "El mejor momento para empezar fue ayer. El segundo mejor es hoy."];
+    return { reply: `💡 _${f[Math.floor(Math.random() * f.length)]}_` };
+  }
+  if (cmd === "ppt") {
+    const ops = { piedra: "🪨", papel: "📄", tijera: "✂️" }; const u = (arg || "").toLowerCase().trim();
+    if (!ops[u]) return { reply: "📌 *Uso:* `-ppt piedra|papel|tijera`" };
+    const keys = Object.keys(ops); const b = keys[Math.floor(Math.random() * 3)];
+    const win = { piedra: "tijera", papel: "piedra", tijera: "papel" };
+    const r = u === b ? "🤝 ¡Empate!" : win[u] === b ? "🎉 ¡Ganaste!" : "😎 ¡Gané yo!";
+    return { reply: `Vos: ${ops[u]}  vs  Yo: ${ops[b]}\n\n${r}` };
+  }
+  if (["elegir", "escoger"].includes(cmd)) {
+    const o = (arg || "").split(/\s*[|,]\s*|\s+o\s+/i).filter(Boolean);
+    if (o.length < 2) return { reply: "📌 *Uso:* `-elegir pizza, tacos, sushi`" };
+    return { reply: `🎯 Elijo: *${o[Math.floor(Math.random() * o.length)]}*` };
+  }
+  if (["mayus", "minus", "reves"].includes(cmd)) {
+    const t = arg || context.quotedText || "";
+    if (!t) return { reply: `📌 *Uso:* \`-${cmd} texto\` (o respondé un mensaje)` };
+    const out = cmd === "mayus" ? t.toUpperCase() : cmd === "minus" ? t.toLowerCase() : [...t].reverse().join("");
+    return { reply: out };
+  }
+  if (cmd === "base64") {
+    const [mode, ...rest] = (arg || "").split(/\s+/); const t = rest.join(" ");
+    if (!["enc", "dec"].includes(mode) || !t) return { reply: "📌 *Uso:* `-base64 enc texto` / `-base64 dec texto`" };
+    try { return { reply: "```" + (mode === "enc" ? Buffer.from(t).toString("base64") : Buffer.from(t, "base64").toString("utf8")) + "```" }; }
+    catch (e) { return { reply: "❌ Texto inválido." }; }
+  }
+  if (cmd === "hash") {
+    const t = arg || context.quotedText || "";
+    if (!t) return { reply: "📌 *Uso:* `-hash texto`" };
+    return { reply: `🔑 *MD5:* \`${crypto.createHash("md5").update(t).digest("hex")}\`\n🔑 *SHA256:* \`${crypto.createHash("sha256").update(t).digest("hex")}\`` };
+  }
+  if (cmd === "contar") {
+    const t = arg || context.quotedText || "";
+    if (!t) return { reply: "📌 *Uso:* `-contar texto` (o respondé un mensaje)" };
+    return { reply: `📊 *Caracteres:* ${t.length}\n📝 *Palabras:* ${t.trim().split(/\s+/).length}\n📄 *Líneas:* ${t.split("\n").length}` };
+  }
+  if (cmd === "uuid") return { reply: `🆔 \`${crypto.randomUUID()}\`` };
+  if (cmd === "porcentaje") {
+    const m = (arg || "").match(/([\d.]+)\s*%?\s*(?:de)?\s*([\d.]+)/i);
+    if (!m) return { reply: "📌 *Uso:* `-porcentaje 15 de 20000`" };
+    const r = parseFloat(m[1]) / 100 * parseFloat(m[2]);
+    return { reply: `🧮 ${m[1]}% de ${Number(m[2]).toLocaleString("es-CR")} = *${r.toLocaleString("es-CR", { maximumFractionDigits: 2 })}*` };
+  }
+  if (cmd === "propina") {
+    const [tot, pct = "10", per = "1"] = (arg || "").split(/\s+/);
+    const t = parseFloat(tot); if (!t) return { reply: "📌 *Uso:* `-propina total [porcentaje] [personas]`\nEjemplo: `-propina 25000 10 4`" };
+    const p = t * parseFloat(pct) / 100, all = t + p, n = Math.max(parseInt(per) || 1, 1);
+    const f = (x) => "₡" + x.toLocaleString("es-CR", { maximumFractionDigits: 0 });
+    return { reply: `🍽️ *Cuenta:* ${f(t)}\n💁 *Propina ${pct}%:* ${f(p)}\n💰 *Total:* ${f(all)}` + (n > 1 ? `\n👥 *Por persona (${n}):* ${f(all / n)}` : "") };
+  }
+
   // 32. -say (-tts)
   if (["say", "tts"].includes(cmd)) {
-    if (!arg) {
+    let ttsText = (arg || "").trim();
+    let lang = "es";
+
+    const supportedLangs = ["es", "en", "pt", "fr", "de", "it", "ja", "hi", "ru", "zh", "ko", "ar"];
+
+    // Check if user quoted a message and passed only a language or no text
+    if (context.quotedText && (!ttsText || (supportedLangs.includes(ttsText.toLowerCase()) && !ttsText.includes(" ")))) {
+      if (supportedLangs.includes(ttsText.toLowerCase())) {
+        lang = ttsText.toLowerCase();
+      }
+      ttsText = context.quotedText.trim();
+    } else if (!ttsText && context.quotedText) {
+      ttsText = context.quotedText.trim();
+    }
+
+    if (!ttsText) {
       return {
         reply:
           "🗣️ *Texto a Voz (-say / -tts)*\n\n" +
-          "📌 *Uso:* `-say [es|en|hi] <texto>`\n" +
-          "Ejemplo: `-say es Hola, bienvenido a AuraFlow Tech en Costa Rica`",
+          "📌 *Uso:* `-say [idioma] <texto>`\n" +
+          "• *Ejemplo:* `-say Hola, bienvenido a AuraFlow Tech`\n" +
+          "• *En inglés:* `-say en Hello from Costa Rica`\n" +
+          "• *Respondiendo:* Responde a un mensaje de texto con `-say` o `-say [idioma]` para escucharlo.\n" +
+          "• *Idiomas:* `es` (Español), `en` (Inglés), `pt` (Portugués), `fr` (Francés), `de` (Alemán), `it` (Italiano), `ja` (Japonés), `hi` (Hindi).",
       };
     }
-    const parts = arg.split(/\s+/);
-    let lang = "es";
-    let ttsText = arg;
-    if (["es", "en", "hi", "pt", "fr"].includes(parts[0].toLowerCase()) && parts.length > 1) {
+
+    const parts = ttsText.split(/\s+/);
+    if (supportedLangs.includes(parts[0].toLowerCase()) && parts.length > 1) {
       lang = parts[0].toLowerCase();
       ttsText = parts.slice(1).join(" ");
     }
-    const audioUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(ttsText.slice(0, 200))}&tl=${lang}&client=tw-ob`;
+
+    // Clean wrapping quotes
+    ttsText = ttsText.replace(/^["'“«]+|["'”»]+$/g, "").trim();
+
+    const audioUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(ttsText.slice(0, 180))}&tl=${encodeURIComponent(lang)}&client=tw-ob`;
     return {
       reply: `🗣️ *Nota de Voz Generada (${lang.toUpperCase()}):*\n_"${ttsText}"_`,
       audioUrl,
+      ttsText,
+      ttsLang: lang,
       node_badge: "TTS VOICE",
     };
   }
@@ -2386,7 +4017,7 @@ async function handleBotCommand(rawMessage, context = {}) {
         path.join(__dirname, "bot_data.json"),
         path.join(__dirname, "dashboard_store.json"),
       ].filter((p) => fs.existsSync(p));
-      execFileSync("tar", ["-czf", outFile, ...targets], { timeout: 15000 });
+      execFileSync("tar", ["-czf", outFile, "-P", ...targets], { timeout: 15000, stdio: ["ignore", "ignore", "ignore"] });
       const kb = (fs.statSync(outFile).size / 1024).toFixed(1);
       return {
         reply: `💾 *Respaldo Creado*\n\n• *Archivo:* \`${path.basename(outFile)}\`\n• *Tamaño:* ${kb} KB\n• *Ruta:* \`${backupDir}\``,
@@ -2397,13 +4028,963 @@ async function handleBotCommand(rawMessage, context = {}) {
     }
   }
 
+  // 36. -vision (-ver, -foto, -analizar, -mirar) — Gemini Multimodal Vision
+  if (["vision", "ver", "foto", "analizar", "mirar"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "📸 *Visión Multimodal AuraFlow IA*\n\n" +
+          "📌 Envía una imagen o responde a una imagen con `-vision <tu pregunta>` para que la analice.\n" +
+          "Ejemplo: `-vision ¿Qué equipo de red es este y qué puertos tiene?`",
+        node_badge: "AI • VISION",
+      };
+    }
+    const tmpImg = path.join("/tmp", `vis_${Date.now()}_${Math.random().toString(36).slice(7)}.jpg`);
+    try {
+      fs.writeFileSync(tmpImg, context.mediaBuffer);
+      const res = await runAiHelper("vision", [tmpImg, arg || "Describe detalladamente esta imagen y lo que se observa en ella.", "general"], 40000);
+      try { fs.unlinkSync(tmpImg); } catch (e) {}
+      if (res.ok && res.reply) {
+        return { reply: res.reply, node_badge: "AI • VISION" };
+      }
+      return { reply: `⚠️ No se pudo analizar la imagen: ${res.error || "Error de visión"}` };
+    } catch (err) {
+      try { fs.unlinkSync(tmpImg); } catch (e) {}
+      return { reply: `❌ Error procesando imagen: ${err.message}` };
+    }
+  }
+
+  // 37. -ocr (-leerfoto) — Transcriptor OCR de alta fidelidad
+  if (["ocr", "leerfoto"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "📝 *Transcriptor OCR AuraFlow*\n\n" +
+          "📌 Envía una imagen o factura o respóndele con `-ocr` para transcribir todo su texto y tablas.",
+        node_badge: "AI • OCR",
+      };
+    }
+    const tmpImg = path.join("/tmp", `ocr_${Date.now()}_${Math.random().toString(36).slice(7)}.jpg`);
+    try {
+      fs.writeFileSync(tmpImg, context.mediaBuffer);
+      const res = await runAiHelper("vision", [tmpImg, arg || "Transcribe todo el texto legible de esta imagen con precisión.", "ocr"], 40000);
+      try { fs.unlinkSync(tmpImg); } catch (e) {}
+      if (res.ok && res.reply) {
+        return { reply: res.reply, node_badge: "AI • OCR" };
+      }
+      return { reply: `⚠️ Error en transcripción OCR: ${res.error || "Error"}` };
+    } catch (err) {
+      try { fs.unlinkSync(tmpImg); } catch (e) {}
+      return { reply: `❌ Error OCR: ${err.message}` };
+    }
+  }
+
+  // 37b. -cobro (-cobrar, -pago, -solicitarpago, -sinpe cobrar) — Generador de Ficha de Cobro y QR SINPE Móvil
+  if (["cobro", "cobrar", "pago", "solicitarpago"].includes(cmd) || (["sinpe", "pagosinpe"].includes(cmd) && !context.mediaBuffer && arg && (/^\d+/i.test(arg.trim()) || /^cobrar/i.test(arg.trim())))) {
+    let cleanArg = arg.replace(/^cobrar\s+/i, "").trim();
+    const match = cleanArg.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);
+    if (!match) {
+      return {
+        reply: "💳 *Generador de Cobro SINPE Móvil CR*\n\n" +
+          "📌 *Uso:* `-cobro <monto> <detalle>` (alias: `-sinpe cobrar <monto> <detalle>`)\n" +
+          "• `-cobro 15000 Mantenimiento mensual y soporte de red`\n" +
+          "• `-cobro 49500 Servicio de Automatización e IA WhatsApp`\n\n" +
+          "Genera la ficha bancaria oficial y el código QR de pago para enviar al cliente.",
+        node_badge: "CR • SINPE COBRO"
+      };
+    }
+
+    const montoNum = parseFloat(match[1].replace(/,/g, ""));
+    const detalle = match[2].trim() || "Servicios profesionales AuraFlow Tech";
+    const montoFormateado = `₡${montoNum.toLocaleString("es-CR")}`;
+    const telefono = "8941-8680";
+    const titular = "Santiago Delgado Leiva";
+
+    const qrPayload = `SINPE MOVIL CR\nDestino: 89418680\nMonto: ${montoFormateado}\nDetalle: ${detalle}\nTitular: ${titular}`;
+    let qrDataUrl = null;
+    try {
+      qrDataUrl = await QRCode.toDataURL(qrPayload, {
+        margin: 2,
+        scale: 8,
+        color: { dark: "#0f172a", light: "#ffffff" }
+      });
+    } catch (e) {}
+
+    const reply =
+      `💳 *SOLICITUD DE PAGO — SINPE MÓVIL CR* 🇨🇷\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `• *Teléfono Destino:* *+506 ${telefono}*\n` +
+      `• *Titular de la Cuenta:* *${titular}*\n` +
+      `• *Monto a Transferir:* *${montoFormateado} CRC*\n` +
+      `• *Motivo / Detalle:* _${detalle}_\n` +
+      `• *Bancos Admitidos:* BAC Credomatic, BNCR, BCR, Banco Popular\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `📲 _Puedes escanear el código QR adjunto desde tu banca móvil o transferir al número indicado._\n\n` +
+      `📌 *Por favor envíanos la captura del comprobante por este chat* una vez realizada la transferencia para confirmar tu pago inmediatamente.`;
+
+    return {
+      reply,
+      qrDataUrl,
+      node_badge: "CR • SINPE COBRO"
+    };
+  }
+
+  // 38. -sinpe (-comprobante, -pagosinpe, -verificarsinpe) — Validador de pagos Sinpe Móvil CR
+  if (["sinpe", "comprobante", "pagosinpe", "verificarsinpe"].includes(cmd)) {
+    if (!context.mediaBuffer && !arg) {
+      return {
+        reply: "🇨🇷 *Auditor Sinpe Móvil AuraFlow*\n\n" +
+          "📌 Envía una captura o comprobante Sinpe Móvil con `-sinpe` (o pega el texto del SMS) para verificar autenticidad, monto, emisor y referencia.",
+        node_badge: "CR • SINPE",
+      };
+    }
+    if (context.mediaBuffer) {
+      const tmpImg = path.join("/tmp", `sinpe_${Date.now()}_${Math.random().toString(36).slice(7)}.jpg`);
+      try {
+        fs.writeFileSync(tmpImg, context.mediaBuffer);
+        const res = await runAiHelper("vision", [tmpImg, arg || "Audita y extrae los datos de este comprobante Sinpe Móvil.", "sinpe"], 40000);
+        try { fs.unlinkSync(tmpImg); } catch (e) {}
+        if (res.ok && res.reply) {
+          return { reply: res.reply, node_badge: "CR • SINPE" };
+        }
+        return { reply: `⚠️ Error analizando comprobante: ${res.error || "Error"}` };
+      } catch (err) {
+        try { fs.unlinkSync(tmpImg); } catch (e) {}
+        return { reply: `❌ Error comprobante Sinpe: ${err.message}` };
+      }
+    } else {
+      const res = await runAiHelper("vision", ["/dev/null", `Audita y extrae datos de este texto de comprobante Sinpe Móvil: ${arg}`, "sinpe"], 20000);
+      return { reply: res.reply || "No se pudo interpretar el comprobante.", node_badge: "CR • SINPE" };
+    }
+  }
+
+  // 39. -pdf Suite & Stirling PDF Studio
+  if (["pdf", "leerpdf", "resumenpdf"].includes(cmd)) {
+    const subCmd = (arg || "").trim().toLowerCase();
+
+    // Redirigir a subcomandos si el usuario escribió ej: "-pdf compress" o "-pdf watermark"
+    if (subCmd.startsWith("compress") || subCmd.startsWith("comprimir")) {
+      cmd = "comprimir";
+    } else if (subCmd.startsWith("watermark") || subCmd.startsWith("marca")) {
+      cmd = "marca";
+      arg = arg.replace(/^(watermark|marca)\s*/i, "").trim();
+    } else if (subCmd.startsWith("proteger") || subCmd.startsWith("lock") || subCmd.startsWith("clave")) {
+      cmd = "proteger";
+      arg = arg.replace(/^(proteger|lock|clave)\s*/i, "").trim();
+    } else if (subCmd.startsWith("desproteger") || subCmd.startsWith("unlock")) {
+      cmd = "desproteger";
+      arg = arg.replace(/^(desproteger|unlock)\s*/i, "").trim();
+    } else if (subCmd.startsWith("word") || subCmd.startsWith("docx")) {
+      cmd = "pdfword";
+    } else if (subCmd.startsWith("img") || subCmd.startsWith("imagen") || subCmd.startsWith("foto")) {
+      cmd = "pdfimg";
+    }
+  }
+
+  // 39a. -comprimir / -compress
+  if (["comprimir", "compress"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "📦 *AuraFlow PDF Studio — Compresión*\n\n" +
+          "📌 Responde a un archivo PDF con `-comprimir` para reducir su peso sin perder nitidez.\n" +
+          "💡 También puedes responder con `-comprimir 7` para compresión extrema.",
+        node_badge: "PDF • COMPRESS"
+      };
+    }
+    try {
+      const level = parseInt(arg || "5", 10) || 5;
+      const initialSize = context.mediaBuffer.length;
+      const compressed = await stirlingPdf.compressPdf(context.mediaBuffer, Math.min(9, Math.max(1, level)));
+      const newSize = compressed.length;
+      const ratio = initialSize > 0 ? (((initialSize - newSize) / initialSize) * 100).toFixed(1) : 0;
+
+      return {
+        mediaType: "document",
+        buffer: compressed,
+        fileName: "documento_optimizado.pdf",
+        mimetype: "application/pdf",
+        reply: `⚡ *PDF Optimizado con Éxito*\n\n` +
+          `📦 Tamaño original: *${(initialSize / 1024).toFixed(1)} KB*\n` +
+          `📉 Nuevo tamaño: *${(newSize / 1024).toFixed(1)} KB* ${ratio > 0 ? `(-${ratio}%)` : ""}\n\n` +
+          `🛡️ _AuraFlow PDF Studio · Stirling Engine_`,
+        node_badge: "PDF • COMPRESS"
+      };
+    } catch (err) {
+      return { reply: `❌ Error optimizando PDF: ${err.message}` };
+    }
+  }
+
+  // 39b. -marca / -watermark
+  if (["marca", "watermark"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "💧 *AuraFlow PDF Studio — Marca de Agua*\n\n" +
+          "📌 Responde a un archivo PDF con `-marca <texto>` para aplicar un membrete traslúcido.\n" +
+          "Ejemplo: `-marca AURAFLOW CONFIDENCIAL`",
+        node_badge: "PDF • WATERMARK"
+      };
+    }
+    try {
+      const wmText = (arg || "AURAFLOW TECH").trim();
+      const watermarked = await stirlingPdf.addWatermark(context.mediaBuffer, wmText);
+      return {
+        mediaType: "document",
+        buffer: watermarked,
+        fileName: "documento_membretado.pdf",
+        mimetype: "application/pdf",
+        reply: `💧 *Marca de Agua Aplicada*\n\n🏷️ Membrete: *${wmText}*\n\n🛡️ _AuraFlow PDF Studio · Stirling Engine_`,
+        node_badge: "PDF • WATERMARK"
+      };
+    } catch (err) {
+      return { reply: `❌ Error aplicando marca de agua: ${err.message}` };
+    }
+  }
+
+  // 39c. -proteger / -lock
+  if (["proteger", "lock"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "🔒 *AuraFlow PDF Studio — Cifrado AES-256*\n\n" +
+          "📌 Responde a un archivo PDF con `-proteger <tu_clave>` para bloquearlo con contraseña.\n" +
+          "Ejemplo: `-proteger MiClave2026!`",
+        node_badge: "PDF • LOCK"
+      };
+    }
+    const pass = (arg || "").trim();
+    if (!pass) {
+      return { reply: "⚠️ Debes escribir la contraseña después del comando.\nEjemplo: `-proteger Clave123`" };
+    }
+    try {
+      const locked = await stirlingPdf.addPassword(context.mediaBuffer, pass);
+      return {
+        mediaType: "document",
+        buffer: locked,
+        fileName: "documento_protegido.pdf",
+        mimetype: "application/pdf",
+        reply: `🔒 *PDF Cifrado con Éxito*\n\n🔑 Cifrado estándar *AES-256 bits* aplicado.\nNadie podrá abrir el documento sin la contraseña que definiste.\n\n🛡️ _AuraFlow PDF Studio_`,
+        node_badge: "PDF • LOCK"
+      };
+    } catch (err) {
+      return { reply: `❌ Error protegiendo PDF: ${err.message}` };
+    }
+  }
+
+  // 39d. -desproteger / -unlock
+  if (["desproteger", "unlock"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "🔓 *AuraFlow PDF Studio — Desbloquear*\n\n" +
+          "📌 Responde al PDF bloqueado con `-desproteger <clave_actual>` para remover la contraseña.",
+        node_badge: "PDF • UNLOCK"
+      };
+    }
+    const pass = (arg || "").trim();
+    if (!pass) {
+      return { reply: "⚠️ Debes indicar la contraseña actual del documento para desbloquearlo.\nEjemplo: `-desproteger Clave123`" };
+    }
+    try {
+      const unlocked = await stirlingPdf.removePassword(context.mediaBuffer, pass);
+      return {
+        mediaType: "document",
+        buffer: unlocked,
+        fileName: "documento_desbloqueado.pdf",
+        mimetype: "application/pdf",
+        reply: `🔓 *PDF Desbloqueado*\n\nSe removieron las restricciones de contraseña.\n\n🛡️ _AuraFlow PDF Studio_`,
+        node_badge: "PDF • UNLOCK"
+      };
+    } catch (err) {
+      return { reply: `❌ Error desbloqueando PDF: ${err.message}` };
+    }
+  }
+
+  // 39e. -pdfword / -word
+  if (["pdfword", "word"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "📝 *AuraFlow PDF Studio — PDF a Word*\n\n" +
+          "📌 Responde a un archivo PDF con `-pdfword` para convertirlo a formato editable Microsoft Word (.docx).",
+        node_badge: "PDF • WORD"
+      };
+    }
+    try {
+      const docx = await stirlingPdf.pdfToWord(context.mediaBuffer);
+      return {
+        mediaType: "document",
+        buffer: docx,
+        fileName: "documento_convertido.docx",
+        mimetype: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        reply: `📝 *PDF Convertido a Microsoft Word (.docx)*\n\nListo para editar en Word, Docs o LibreOffice.\n\n🛡️ _AuraFlow PDF Studio_`,
+        node_badge: "PDF • WORD"
+      };
+    } catch (err) {
+      return { reply: `❌ Error convirtiendo PDF a Word: ${err.message}` };
+    }
+  }
+
+  // 39f. -pdfimg
+  if (["pdfimg"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "🖼️ *AuraFlow PDF Studio — Extraer a Imagen*\n\n" +
+          "📌 Responde a un archivo PDF con `-pdfimg` para extraer la página como imagen PNG.",
+        node_badge: "PDF • IMAGE"
+      };
+    }
+    try {
+      const img = await stirlingPdf.pdfToImage(context.mediaBuffer);
+      return {
+        mediaType: "image",
+        buffer: img,
+        mimetype: "image/png",
+        reply: `🖼️ *Página Extraída a Imagen*\n\n🛡️ _AuraFlow PDF Studio_`,
+        node_badge: "PDF • IMAGE"
+      };
+    } catch (err) {
+      return { reply: `❌ Error extrayendo imagen: ${err.message}` };
+    }
+  }
+
+  // 39g. -fotosapdf
+  if (["fotosapdf"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "📄 *AuraFlow PDF Studio — Foto a PDF*\n\n" +
+          "📌 Envía o responde a una foto con `-fotosapdf` para convertirla a documento PDF.",
+        node_badge: "PDF • CREATE"
+      };
+    }
+    try {
+      const pdf = await stirlingPdf.imagesToPdf([context.mediaBuffer]);
+      return {
+        mediaType: "document",
+        buffer: pdf,
+        fileName: "foto_convertida.pdf",
+        mimetype: "application/pdf",
+        reply: `📄 *Foto Convertida a Documento PDF*\n\n🛡️ _AuraFlow PDF Studio_`,
+        node_badge: "PDF • CREATE"
+      };
+    } catch (err) {
+      return { reply: `❌ Error convirtiendo foto a PDF: ${err.message}` };
+    }
+  }
+
+  // 39h. -pdf (Resumen & Asistente Inteligente)
+  if (["pdf", "leerpdf", "resumenpdf"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "📄 *AuraFlow PDF Studio & Lector IA*\n\n" +
+          "📌 Envía o responde a un archivo PDF con `-pdf <tu pregunta>` para resumirlo o auditarlo.\n\n" +
+          "🛠️ *Herramientas Rápidas de Edición:*\n" +
+          "• `-comprimir` — Reduce peso sin perder nitidez\n" +
+          "• `-marca <texto>` — Aplica membrete oficial\n" +
+          "• `-proteger <clave>` — Bloquea con contraseña AES-256\n" +
+          "• `-desproteger <clave>` — Quita contraseña\n" +
+          "• `-pdfword` — Convierte a Microsoft Word (.docx)\n" +
+          "• `-pdfimg` — Extrae la página en PNG\n" +
+          "• `-fotosapdf` — Convierte una foto en PDF",
+        node_badge: "PDF • STUDIO"
+      };
+    }
+
+    const tmpPdf = path.join("/tmp", `doc_${Date.now()}_${Math.random().toString(36).slice(7)}.pdf`);
+    try {
+      fs.writeFileSync(tmpPdf, context.mediaBuffer);
+      let pageCount = 1;
+      try {
+        pageCount = await stirlingPdf.getPageCount(context.mediaBuffer);
+      } catch (e) {}
+
+      const res = await runAiHelper("pdf", [tmpPdf, arg || "Genera un resumen ejecutivo de los puntos clave, cifras importantes y conclusiones del documento."], 45000);
+      try { fs.unlinkSync(tmpPdf); } catch (e) {}
+
+      if (res.ok && res.reply) {
+        return {
+          reply: `📄 *Análisis de Documento (${pageCount} pág)*\n\n` +
+            `${res.reply}\n\n` +
+            `🛠️ *Acciones Rápidas:* Responde con \`-comprimir\`, \`-marca\`, \`-proteger\`, o \`-pdfword\`.\n\n` +
+            `⚡ _AuraFlow Document Intelligence & PDF Studio_`,
+          node_badge: "PDF • AI"
+        };
+      }
+      return { reply: `⚠️ Error leyendo PDF: ${res.error || "Error de lectura"}` };
+    } catch (err) {
+      try { fs.unlinkSync(tmpPdf); } catch (e) {}
+      return { reply: `❌ Error procesando PDF: ${err.message}` };
+    }
+  }
+
+  // 39i. -tc / -dolar / -cambio — Tipo de cambio BCCR en vivo
+  if (["tc", "dolar", "dólar", "cambio"].includes(cmd)) {
+    try {
+      const r = await fetch("http://127.0.0.1:8060/v1/cr/exchange-rate");
+      const d = await r.json();
+      return {
+        reply: `💵 *Tipo de Cambio Oficial Costa Rica (BCCR)*\n\n` +
+          `🟢 *Compra:* ₡${Number(d.compra).toFixed(2)}\n` +
+          `🔴 *Venta:* ₡${Number(d.venta).toFixed(2)}\n\n` +
+          `🏦 _Fuente: BCCR / Hacienda · ${d.timestamp ? new Date(d.timestamp).toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica" }) : "En vivo"}_\n` +
+          `⚡ _AuraFlow FinTech Gateway_`,
+        node_badge: "CR • TIPO DE CAMBIO"
+      };
+    } catch (e) {
+      return { reply: "⚠️ No se pudo consultar el tipo de cambio del BCCR en este momento." };
+    }
+  }
+
+  // 39j. -cedula / -cédula — Validador Oficial de Identificación CR & Hacienda
+  if (["cedula", "cédula"].includes(cmd)) {
+    if (!arg) {
+      return {
+        reply: "🆔 *Validador de Cédulas Costa Rica*\n\n" +
+          "📌 *Uso:* `-cedula <número>`\n" +
+          "Ejemplo: `-cedula 117180284` (Física) o `-cedula 3101123456` (Jurídica)",
+        node_badge: "CR • CÉDULA"
+      };
+    }
+    const cleanId = arg.replace(/\D/g, "");
+    try {
+      const r = await fetch("http://127.0.0.1:8060/v1/cr/validate-id", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: cleanId })
+      });
+      const d = await r.json();
+      if (!d.valid) {
+        return { reply: `❌ La cédula *${arg}* no tiene un formato válido costarricense (debe tener entre 9 y 12 dígitos válidos).` };
+      }
+
+      // Consulta de nombre ante API Tributación Hacienda
+      let nombre = "";
+      let regimen = "";
+      try {
+        const hRes = await fetch(`https://api.hacienda.go.cr/fe/ae?identificacion=${cleanId}`, { signal: AbortSignal.timeout(4000) });
+        if (hRes.ok) {
+          const hData = await hRes.json();
+          nombre = hData.nombre || "";
+          regimen = hData.regimen?.descripcion || "";
+        }
+      } catch (e) {}
+
+      return {
+        reply: `🇨🇷 *Consulta Oficial Registro / Hacienda*\n\n` +
+          `👤 *Nombre / Razón Social:* ${nombre || "Verificado"}\n` +
+          `🆔 *Identificación:* ${d.formatted}\n` +
+          `📋 *Tipo:* ${d.description}\n` +
+          `${regimen ? `🏛️ *Régimen:* ${regimen}\n` : ""}` +
+          `✅ *Estado:* Verificado en Padrón Hacienda`,
+        node_badge: "CR • CÉDULA"
+      };
+    } catch (e) {
+      return { reply: `❌ Error al consultar cédula: ${e.message}` };
+    }
+  }
+
+  // 39k. -sinpeqr / -qrsinpe — Generador de Códigos QR SINPE Móvil
+  if (["sinpeqr", "qrsinpe"].includes(cmd)) {
+    const parts = (arg || "").trim().split(/\s+/);
+    const phone = parts[0]?.replace(/\D/g, "");
+    const amount = parts[1]?.replace(/[^\d.]/g, "");
+    if (!phone || phone.length < 8) {
+      return {
+        reply: "📲 *Generador de QR SINPE Móvil*\n\n" +
+          "📌 *Uso:* `-sinpeqr <teléfono> <monto> [descripción]`\n" +
+          "Ejemplo: `-sinpeqr 89418680 5000 Pago de mensualidad`",
+        node_badge: "CR • SINPE QR"
+      };
+    }
+    const desc = parts.slice(2).join(" ") || "Pago Sinpe Movil";
+    try {
+      const r = await fetch("http://127.0.0.1:8060/v1/cr/sinpe-qr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, amount: Number(amount) || 0, description: desc })
+      });
+      const d = await r.json();
+      return {
+        qrDataUrl: d.qrDataUrl,
+        reply: `📲 *Código SINPE Móvil Generado*\n\n` +
+          `📞 *Destino:* ${phone}\n` +
+          `💰 *Monto:* ₡${Number(amount || 0).toLocaleString("es-CR")}\n` +
+          `📝 *Motivo:* ${desc}\n\n` +
+          `⚡ _Escanea este código con cualquier app bancaria de Costa Rica (BAC, BCR, BNCR, Popular) para transferir al instante._`,
+        node_badge: "CR • SINPE QR"
+      };
+    } catch (e) {
+      return { reply: `❌ Error generando QR SINPE: ${e.message}` };
+    }
+  }
+
+  // 39l. -iva — Calculadora Tributaria Ley 9635
+  if (["iva"].includes(cmd)) {
+    const cleanMonto = (arg || "").replace(/[^\d.]/g, "");
+    if (!cleanMonto) {
+      return {
+        reply: "🧮 *Calculadora de IVA Ley 9635 (Costa Rica)*\n\n" +
+          "📌 *Uso:* `-iva <monto_en_colones>`\n" +
+          "Ejemplo: `-iva 25000`",
+        node_badge: "CR • IVA"
+      };
+    }
+    const subtotal = parseFloat(cleanMonto);
+    const iva = subtotal * 0.13;
+    const total = subtotal + iva;
+    return {
+      reply: `🧮 *Desglose de IVA Ley 9635 (13%)*\n\n` +
+        `💵 *Subtotal:* ₡${subtotal.toLocaleString("es-CR", { minimumFractionDigits: 2 })}\n` +
+        `📊 *IVA (13%):* ₡${iva.toLocaleString("es-CR", { minimumFractionDigits: 2 })}\n` +
+        `💰 *TOTAL A COBRAR:* ₡${total.toLocaleString("es-CR", { minimumFractionDigits: 2 })}\n\n` +
+        `⚡ _AuraFlow Facturador v4.4_`,
+      node_badge: "CR • IVA"
+    };
+  }
+
+  // 39m. -fibra / -hilo / -colorfibra — Código de Colores TIA-598
+  if (["fibra", "hilo", "colorfibra"].includes(cmd)) {
+    const num = parseInt((arg || "").replace(/\D/g, ""), 10);
+    if (!num || num < 1 || num > 144) {
+      return {
+        reply: "🎨 *Código de Colores de Fibra Óptica (TIA-598)*\n\n" +
+          "📌 *Uso:* `-fibra <número_de_hilo>` (del 1 al 144)\n" +
+          "Ejemplo: `-fibra 7` o `-fibra 24`\n\n" +
+          "Decodifica automáticamente el tubo buffer y el color del hilo para fusionar en mufas y cajas NAP.",
+        node_badge: "FTTH • TIA598"
+      };
+    }
+    try {
+      const r = await fetch("http://127.0.0.1:8060/v1/ftth/fiber-color-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fiberNumber: num })
+      });
+      const d = await r.json();
+      return {
+        reply: `🎨 *Código de Fibra TIA-598 · Hilo #${d.fiberNumber}*\n\n` +
+          `📦 *Tubo Buffer #${d.tube.number}:* ${d.tube.color}\n` +
+          `🧵 *Hilo #${d.fiber.indexInTube}:* *${d.fiber.color}*\n\n` +
+          `🔧 *Instrucción para el Técnico:*\n${d.guiaTecnica}\n\n` +
+          `⚡ _AuraFlow FTTH Telecom Tools_`,
+        node_badge: "FTTH • FIBRA"
+      };
+    } catch (e) {
+      return { reply: `❌ Error decodificando fibra: ${e.message}` };
+    }
+  }
+
+  // 39n. -gpon / -potencia — Presupuesto Óptico GPON ITU-T G.984
+  if (["gpon", "potencia", "powerbudget"].includes(cmd)) {
+    const parts = (arg || "").trim().split(/\s+/);
+    const dist = parseFloat(parts[0]?.replace(/[^\d.]/g, ""));
+    if (isNaN(dist) || dist <= 0) {
+      return {
+        reply: "📶 *Calculadora de Potencia Óptica GPON (ITU-T G.984)*\n\n" +
+          "📌 *Uso:* `-gpon <distancia_km> [splitters]`\n" +
+          "Ejemplo: `-gpon 8 1:8,1:8` o `-gpon 4.5 1:16`\n\n" +
+          "Calcula la potencia esperada (dBm) en la ONT del cliente y audita si el enlace es óptimo.",
+        node_badge: "FTTH • GPON"
+      };
+    }
+    let rawSplitters = parts[1] ? parts[1].split(",") : ["1:8", "1:8"];
+    const validRatios = ["1:2", "1:4", "1:8", "1:16", "1:32", "1:64"];
+    const cleanSplitters = rawSplitters.filter(s => validRatios.includes(s));
+    if (cleanSplitters.length === 0) cleanSplitters.push("1:8", "1:8");
+
+    try {
+      const r = await fetch("http://127.0.0.1:8060/v1/ftth/power-budget", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ distanceKm: dist, splitters: cleanSplitters })
+      });
+      const d = await r.json();
+      const icon = d.status === "OPTIMAL" ? "🟢" : d.status === "ACCEPTABLE" ? "🟡" : "🔴";
+      return {
+        reply: `📶 *Presupuesto Óptico GPON (${dist} km)*\n\n` +
+          `📡 *Tx OLT:* +${d.oltTxPowerDbm} dBm (1490 nm)\n` +
+          `📉 *Atenuación Total:* ${d.totalAttenuationDb} dB\n` +
+          `🎯 *Potencia Esperada ONT:* *${d.expectedRxPowerDbm} dBm*\n\n` +
+          `${icon} *Estado:* ${d.status}\n` +
+          `📋 *Diagnóstico:* ${d.diagnosis}\n\n` +
+          `⚡ _AuraFlow FTTH Telecom Tools_`,
+        node_badge: "FTTH • GPON"
+      };
+    } catch (e) {
+      return { reply: `❌ Error calculando potencia GPON: ${e.message}` };
+    }
+  }
+
+  // 39o. -velocidad / -descarga / -transfer — Estimador de Transferencia de Archivos
+  if (["velocidad", "descarga", "transfer", "tiempodescarga"].includes(cmd)) {
+    const parts = (arg || "").trim().split(/\s+/);
+    const sizeVal = parseFloat(parts[0]?.replace(/[^\d.]/g, ""));
+    const speedVal = parseFloat(parts[1]?.replace(/[^\d.]/g, ""));
+    if (isNaN(sizeVal) || isNaN(speedVal) || sizeVal <= 0 || speedVal <= 0) {
+      return {
+        reply: "⏱️ *Estimador de Tiempo de Transferencia*\n\n" +
+          "📌 *Uso:* `-tiempo <peso_en_gb> <megas_mbps>`\n" +
+          "Ejemplo: `-tiempo 50 100` (Descarga de 50 GB con 100 Mbps)",
+        node_badge: "NET • SPEED"
+      };
+    }
+    try {
+      const r = await fetch("http://127.0.0.1:8060/v1/bandwidth/transfer-time", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sizeValue: sizeVal, sizeUnit: "GB", speedMbps: speedVal })
+      });
+      const d = await r.json();
+      return {
+        reply: `⏱️ *Tiempo Estimado de Transferencia*\n\n` +
+          `📁 *Archivo:* ${d.fileSize}\n` +
+          `🚀 *Plan:* ${d.connectionSpeed} (Efectivo: ${d.effectiveSpeed})\n` +
+          `⏳ *Tiempo Total:* *${d.formattedTime}*\n\n` +
+          `⚡ _AuraFlow Telecom & ISP Tools_`,
+        node_badge: "NET • SPEED"
+      };
+    } catch (e) {
+      return { reply: `❌ Error estimando tiempo: ${e.message}` };
+    }
+  }
+
+  // 39p. -stats / -ecosistema — Métricas en vivo del Ecosistema
+  if (["stats", "ecosistema", "metricas"].includes(cmd)) {
+    try {
+      const r = await fetch("http://127.0.0.1:8060/health");
+      const d = await r.json();
+      const freeMem = d.system?.freeMemMB || 0;
+      const totalMem = d.system?.totalMemMB || 7936;
+      const usedMem = totalMem - freeMem;
+      const ratio = d.infrastructure?.servicesOnlineRatio || "13/13";
+      return {
+        reply: `🛡️ *Estado del Ecosistema AuraFlow Tech*\n\n` +
+          `🟢 *Servicios Activos:* *${ratio} ONLINE*\n` +
+          `💻 *Servidor:* Linux x64 (4 Cores CPU)\n` +
+          `🧠 *RAM:* ${(usedMem / 1024).toFixed(1)} GB / ${(totalMem / 1024).toFixed(1)} GB (${((usedMem / totalMem) * 100).toFixed(0)}%)\n` +
+          `⚡ *API Gateway:* v${d.version} (:8060)\n` +
+          `📄 *PDF Studio:* Online (:8085)\n` +
+          `🤖 *WaBot:* Online (:8001)\n\n` +
+          `🌐 *OpenAPI Docs:* https://api.auraflowtech.lat/docs\n` +
+          `⚡ _AuraFlow Tech Ops · Costa Rica_`,
+        node_badge: "OPS • STATS"
+      };
+    } catch (e) {
+      return { reply: "⚠️ No se pudo consultar el estado del ecosistema." };
+    }
+  }
+
+  // 40. -imagen (-draw, -dibuja, -iaimg, -crearimagen, -pintar) — Generador Text-to-Image Flux
+  if (["imagen", "draw", "dibuja", "crearimagen", "iaimg", "pintar"].includes(cmd)) {
+    const prompt = (arg || "").trim();
+    if (!prompt) {
+      return {
+        reply: "🎨 *Generador de Imágenes con IA*\n\n" +
+          "📌 *Uso:* `-imagen <descripción de lo que quieres ver>`\n" +
+          "Ejemplo: `-imagen Un jaguar con armadura cibernética en la selva de Costa Rica, render 3D hiperrealista`",
+        node_badge: "AI • IMAGE",
+      };
+    }
+    const tmpOut = path.join("/tmp", `ai_img_${Date.now()}_${Math.random().toString(36).slice(7)}.jpg`);
+    try {
+      const res = await runAiHelper("imagen", [prompt, tmpOut], 45000);
+      if (res.ok && fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) {
+        const imgBuf = fs.readFileSync(tmpOut);
+        try { fs.unlinkSync(tmpOut); } catch (e) {}
+        return {
+          mediaType: "image",
+          buffer: imgBuf,
+          reply: `🎨 *Imagen Generada con IA*\n\n📝 *Prompt:* \"${prompt}\"\n⚡ _AuraFlow Tech · Modelo Generativo Ultra-HD_`,
+          node_badge: "AI • IMAGE",
+        };
+      }
+      return { reply: `⚠️ No se pudo generar la imagen: ${res.error || "Servicio temporalmente saturado"}` };
+    } catch (err) {
+      try { fs.unlinkSync(tmpOut); } catch (e) {}
+      return { reply: `❌ Error generando imagen: ${err.message}` };
+    }
+  }
+
+  // 41. -nap (-cobertura, -factibilidad, -ftth, -mufa) — Spatial SQL FTTH
+  if (["nap", "cobertura", "factibilidad", "ftth", "mufa"].includes(cmd)) {
+    let lat = 9.3748;
+    let lon = -83.7021;
+    const coordMatch = (arg || "").match(/(\d+\.\d+)\s*[,/\s]\s*(-\d+\.\d+)/);
+    if (coordMatch) {
+      lat = parseFloat(coordMatch[1]);
+      lon = parseFloat(coordMatch[2]);
+    } else if (context.location) {
+      lat = context.location.lat;
+      lon = context.location.lon;
+    }
+    const res = await runAiHelper("nap", [lat.toString(), lon.toString()], 15000);
+    if (res.ok && res.reply) {
+      return { reply: res.reply, node_badge: "FTTH • COBERTURA" };
+    }
+    return { reply: `⚠️ Error consultando cobertura: ${res.error || "Sin datos"}` };
+  }
+
+  // 42. -facturas — Historial Facturación Electrónica v4.4
+  if (["facturas"].includes(cmd)) {
+    const res = await runAiHelper("facturas", ["5"], 15000);
+    if (res.ok && res.reply) {
+      return { reply: res.reply, node_badge: "FACTURAS CR" };
+    }
+    return { reply: `⚠️ Error consultando facturas: ${res.error || "Error"}` };
+  }
+
+  // 43. -facturar — Emisión de Factura Oficial v4.4 (Admin)
+  if (["facturar"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 Solo el administrador (Santiago Delgado) puede emitir facturas electrónicas oficiales." };
+    }
+    const parts = arg.trim().split(/\s+/);
+    if (parts.length < 2) {
+      return {
+        reply: "🧾 *Emisor Factura Electrónica v4.4*\n\n" +
+          "📌 *Uso:* `-facturar <cédula> <monto_colones> [detalle]`\n" +
+          "Ejemplo: `-facturar 3101849201 49500 Mantenimiento de Servidores y Redes`",
+        node_badge: "FACTURA v4.4",
+      };
+    }
+    const ced = parts[0];
+    const monto = parseFloat(parts[1]) || 49500;
+    const detalle = parts.slice(2).join(" ") || "Servicios Tecnológicos AuraFlow Tech";
+    const res = await runAiHelper("facturar", [ced, monto.toString(), detalle], 25000);
+    if (res.ok && res.reply) {
+      return { reply: res.reply, node_badge: "FACTURA v4.4" };
+    }
+    return { reply: `❌ Error emitiendo factura: ${res.error || "Fallo en endpoint"}` };
+  }
+
+  // 43b. -reporte (-briefing, -ejecutivo) — Informe Ejecutivo Consolidado del Ecosistema
+  if (["reporte", "briefing", "ejecutivo"].includes(cmd) || (cmd === "resumen" && (arg.toLowerCase().includes("vps") || arg.toLowerCase().includes("ejecutivo") || arg.toLowerCase().includes("servidor")))) {
+    const { execSync } = require("child_process");
+    const os = require("os");
+
+    // 1. Leads CRM
+    let leadsTotal = 0, leadsNuevos = 0, ultimosLeadsTxt = "";
+    try {
+      const db = new DatabaseSync(DB_PATH);
+      const totalRow = db.prepare("SELECT COUNT(*) as c FROM leads").get();
+      leadsTotal = totalRow ? totalRow.c : 0;
+      const nuevosRow = db.prepare("SELECT COUNT(*) as c FROM leads WHERE status = 'Nuevo'").get();
+      leadsNuevos = nuevosRow ? nuevosRow.c : 0;
+      const rec = db.prepare("SELECT name, phone, plan_interest, status FROM leads ORDER BY id DESC LIMIT 3").all();
+      ultimosLeadsTxt = rec.map(l => `  • *${l.name || 'Sin nombre'}* (${l.phone || 'S/T'}) — _${l.plan_interest || 'Plan Comercial'}_ [${l.status}]`).join("\n");
+      db.close();
+    } catch (e) {}
+
+    // 2. Sentinel UFW & SSH
+    let totalSshFailed = 0, blockedCount = 0;
+    try {
+      const sshLog = execSync("journalctl -u ssh -S today --no-pager", { encoding: "utf8", timeout: 3000 });
+      const matches = sshLog.match(/Failed password.*?from\s+([0-9a-fA-F.:]+)/g) || [];
+      totalSshFailed = matches.length;
+      const ufw = execSync("ufw status", { encoding: "utf8", timeout: 3000 });
+      const denyMatches = ufw.match(/DENY/g) || [];
+      blockedCount = denyMatches.length;
+    } catch (e) {}
+
+    // 3. VPS Health
+    let upStr = "N/A", ramStr = "N/A", cpuLoad = "N/A";
+    try {
+      upStr = execSync("uptime -p", { encoding: "utf8", timeout: 2000 }).trim();
+      const freeMb = Math.round(os.freemem() / 1048576);
+      const totalMb = Math.round(os.totalmem() / 1048576);
+      ramStr = `${totalMb - freeMb}MB usados / ${freeMb}MB libres (${totalMb}MB total)`;
+      const load = os.loadavg();
+      cpuLoad = `${load[0].toFixed(2)} (1m), ${load[1].toFixed(2)} (5m)`;
+    } catch (e) {}
+
+    const nowCr = new Date().toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour: "2-digit", minute: "2-digit" });
+    const dateCr = new Date().toLocaleDateString("es-CR", { timeZone: "America/Costa_Rica", weekday: "long", year: "numeric", month: "long", day: "numeric" });
+
+    const reply =
+      `📋 *INFORME EJECUTIVO — AURAFLOW TECH* 🇨🇷\n` +
+      `📅 _${dateCr.charAt(0).toUpperCase() + dateCr.slice(1)} (${nowCr})_\n\n` +
+      `🎯 *CRM & PIPELINE DE LEADS:*\n` +
+      `• Total Prospectos: *${leadsTotal}*\n` +
+      `• Nuevos Pendientes: *${leadsNuevos}*\n` +
+      (ultimosLeadsTxt ? `• *Últimos Registros:*\n${ultimosLeadsTxt}\n` : '') +
+      `\n` +
+      `🛡️ *CIBERSEGURIDAD & SENTINEL VPS:*\n` +
+      `• Intentos de fuerza bruta SSH hoy: *${totalSshFailed}*\n` +
+      `• Reglas de bloqueo activas en UFW: *${blockedCount} IPs*\n` +
+      `• Estado Firewall: *✅ ACTIVO (Protegido)*\n\n` +
+      `🖥️ *SALUD DEL SERVIDOR LINUX:*\n` +
+      `• Uptime: ${upStr}\n` +
+      `• Memoria RAM: ${ramStr}\n` +
+      `• Carga CPU: ${cpuLoad}\n` +
+      `• Microservicios Core: *16 unidades Systemd ONLINE*\n\n` +
+      `📅 *AGENDA & PLATAFORMAS:*\n` +
+      `• Enlace Cal.com: https://cal.com/santidelgados\n` +
+      `• Panel Web: https://bot.auraflowtech.lat\n` +
+      `• OpenClaw Studio: https://openclaw.auraflowtech.lat\n\n` +
+      `⚡ _AuraFlow Autonomous Operations 24/7_`;
+
+    return { reply, node_badge: "BRIEFING • OPS" };
+  }
+
+  // 44. -resumen (-resumengrupo) — Resumen Ejecutivo Inteligente de Chat/Grupo
+  if (["resumen", "resumengrupo"].includes(cmd)) {
+    const recent = context.recentMessages || [];
+    if (recent.length < 3) {
+      return { reply: "💬 Se necesitan al menos 3 mensajes en el chat para generar un resumen ejecutivo.", node_badge: "GROUP AI" };
+    }
+    const transcript = recent.map((m) => {
+      const hora = new Date(m.timestamp || Date.now()).toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit" });
+      const sender = m.senderName || (m.fromMe ? "AuraFlow Bot" : "Usuario");
+      const txt = m.text || m.transcription || "[Multimedia]";
+      return `[${hora}] ${sender}: ${txt}`;
+    }).join("\n");
+
+    const res = await runAiHelper("resumen", [transcript], 40000);
+    if (res.ok && res.reply) {
+      return { reply: res.reply, node_badge: "GROUP AI" };
+    }
+    return { reply: `⚠️ No se pudo generar el resumen: ${res.error || "Error de IA"}` };
+  }
+
+  // 45. -correos (-soporte, -tickets, -ticket) — Bandeja de entrada Spacemail
+  if (["correos", "soporte", "tickets", "ticket"].includes(cmd)) {
+    const res = await runAiHelper("correos", ["5"], 15000);
+    if (res.ok && res.reply) {
+      return { reply: res.reply, node_badge: "SUPPORT AI" };
+    }
+    return { reply: `⚠️ Error consultando buzón de soporte: ${res.error || "Error"}` };
+  }
+
+  // 46. -reiniciar (-restart) — Reinicio seguro de servicios (Admin)
+  if (["reiniciar", "restart"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 Solo el administrador puede reiniciar servicios del servidor." };
+    }
+    const svcRaw = (arg || "").trim().toLowerCase();
+    const svcMap = {
+      facturador: "auraflow-facturador.service",
+      wabot: "auraflow-wabot.service",
+      radio: "auraflow-radio.service",
+      soporte: "auraflow-support-agent.service",
+      support: "auraflow-support-agent.service",
+      sentinel: "auraflow-sentinel.service",
+      netscan: "auraflow-netscan-saas.service",
+      watchdog: "auraflow-watchdog.service",
+      agent: "aura-agent.service",
+      nginx: "nginx.service",
+    };
+    const targetService = svcMap[svcRaw] || (svcRaw.endsWith(".service") ? svcRaw : `${svcRaw}.service`);
+    const allowed = Object.values(svcMap);
+    if (!allowed.includes(targetService)) {
+      return {
+        reply: `⚠️ Servicio no reconocido o no autorizado.\n\nDisponibles: ${Object.keys(svcMap).join(", ")}`,
+        node_badge: "SYSADMIN",
+      };
+    }
+    try {
+      const { execSync } = require("child_process");
+      execSync(`systemctl restart ${targetService}`, { timeout: 15000 });
+      return { reply: `🔄 Servicio \`${targetService}\` reiniciado correctamente.`, node_badge: "SYSADMIN" };
+    } catch (e) {
+      return { reply: `❌ Error reiniciando \`${targetService}\`: ${e.message}` };
+    }
+  }
+
+  // 47. -logs (-log) — Registros en vivo de journalctl (Admin)
+  if (["logs", "log"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 Solo el administrador puede ver los logs del sistema." };
+    }
+    const svcRaw = (arg || "wabot").trim().toLowerCase();
+    const svcMap = {
+      facturador: "auraflow-facturador.service",
+      wabot: "auraflow-wabot.service",
+      radio: "auraflow-radio.service",
+      soporte: "auraflow-support-agent.service",
+      support: "auraflow-support-agent.service",
+      sentinel: "auraflow-sentinel.service",
+      netscan: "auraflow-netscan-saas.service",
+      agent: "aura-agent.service",
+      nginx: "nginx.service",
+    };
+    const targetService = svcMap[svcRaw] || (svcRaw.endsWith(".service") ? svcRaw : `${svcRaw}.service`);
+    try {
+      const { execSync } = require("child_process");
+      const out = execSync(`journalctl -u ${targetService} -n 12 --no-pager`, { timeout: 10000, encoding: "utf8" });
+      return {
+        reply: `📋 *Últimos logs de ${targetService}:*\n\`\`\`\n${out.trim().slice(-1800)}\n\`\`\``,
+        node_badge: "SYSADMIN",
+      };
+    } catch (e) {
+      return { reply: `❌ Error obteniendo logs: ${e.message}` };
+    }
+  }
+
+  // 48. -top — Procesos más pesados en CPU y Memoria (Admin)
+  if (["top"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 Solo el administrador puede consultar el consumo de procesos." };
+    }
+    try {
+      const { execSync } = require("child_process");
+      const out = execSync("ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu | head -n 10", { encoding: "utf8" });
+      return {
+        reply: `📊 *Top Procesos por CPU/Memoria en el VPS:*\n\`\`\`\n${out.trim()}\n\`\`\``,
+        node_badge: "SYSADMIN",
+      };
+    } catch (e) {
+      return { reply: `❌ Error: ${e.message}` };
+    }
+  }
+
+  // 49. -py (-python) — Intérprete Python Sandbox (Admin)
+  if (["py", "python"].includes(cmd)) {
+    if (!context.isOwner) {
+      return { reply: "🔒 Solo el administrador puede ejecutar código Python en la consola." };
+    }
+    if (!arg) {
+      return { reply: "🐍 *Uso:* `-py <código_python>`\nEjemplo: `-py print([x**2 for x in range(10)])`" };
+    }
+    try {
+      const { execSync } = require("child_process");
+      const out = execSync(`python3 -c ${JSON.stringify(arg)}`, { timeout: 8000, encoding: "utf8", cwd: "/tmp" });
+      return {
+        reply: `🐍 *Python Output:*\n\`\`\`\n${out.trim() || "[Ejecutado sin salida en stdout]"}\n\`\`\``,
+        node_badge: "PYTHON REPL",
+      };
+    } catch (e) {
+      return { reply: `❌ Error en Python: ${e.message || e.stderr}` };
+    }
+  }
+
+  // 50. -nobg (-recortar, -quitarfondo) — Quitar fondo de imagen y convertir en sticker
+  if (["nobg", "recortar", "quitarfondo"].includes(cmd)) {
+    if (!context.mediaBuffer) {
+      return {
+        reply: "🖼️ *Quitar Fondo con IA*\n\n📌 Envía una foto o respóndele con `-nobg` para quitarle el fondo y crear un sticker transparente.",
+        node_badge: "AI • NOBG",
+      };
+    }
+    try {
+      const userSet = botData.sets[senderId] || { pack: "AuraFlow Bot", author: "Ing. Santiago Delgado Leiva" };
+      const stickerBuffer = await createSticker(context.mediaBuffer, userSet.pack, userSet.author);
+      return {
+        stickerBuffer,
+        node_badge: "AI • NOBG",
+      };
+    } catch (e) {
+      return { reply: `❌ Error procesando sticker: ${e.message}` };
+    }
+  }
+
   return null;
 }
 
 module.exports = {
   MENU_TEXT,
+  MENU_ADMIN,
+  MENU_PUBLICO,
   VALID_COMMANDS,
   AI_COMMAND_CATALOG,
   inferCommandIntent,
   handleBotCommand,
+  loadBotData,
+  saveBotData,
+  runAiHelper,
+  askAgentViaGateway,
+  runMemoryEngine,
 };

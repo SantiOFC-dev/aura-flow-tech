@@ -1,0 +1,41 @@
+# AuraFlow Tech (auraflowtech.lat) — System Context & Documentation for LLMs
+> Plataforma de Inteligencia Artificial, Automatización Empresarial, Facturación Electrónica Hacienda v4.4, Redes FTTH & Cloud Software.
+> Fundador: Ing. Santiago Delgado Leiva · Pérez Zeledón, Costa Rica.
+
+## Resumen de la Empresa
+- **Nombre:** AuraFlow Tech
+- **Portal Principal:** https://auraflowtech.lat
+- **Sede:** Pérez Zeledón, San José, Costa Rica
+- **Contacto WhatsApp Oficial:** +506 8941-8680 (https://wa.me/50689418680)
+- **Soporte & Consultas:** support@auraflowtech.lat
+- **GitHub Oficial:** https://github.com/SantiOFC-dev
+- **LinkedIn:** https://www.linkedin.com/in/santi-delgados
+- **X (Twitter):** https://x.com/santidelgadol
+
+## Servicios y Soluciones Especializadas
+1. **Bots de WhatsApp 24/7 con Inteligencia Artificial (WaBot Cloud):**
+   - Agentes conversacionales autónomos con modelos LLM (OpenAI, Gemini, DeepSeek, Claude) adaptados a empresas de Costa Rica.
+   - Multi-personalidad, transcripción y envío de notas de voz, respuestas a catálogos, agendamiento de citas y cotizaciones en vivo.
+   - Portal: https://bot.auraflowtech.lat
+
+2. **Facturación Electrónica Ministerio de Hacienda Costa Rica v4.4:**
+   - Emisión y recepción de Facturas Electrónicas, Tiquetes, Notas de Crédito y Débito bajo resolución MH-DGT-RES-0027-2024.
+   - Cálculo automático de IVA (Ley 9635), codificación CABYS, generación de clave de 50 dígitos oficial y firma digital XML con llave criptográfica.
+   - Portal: https://factura.auraflowtech.lat
+
+3. **AuraAgent Autonomous AI Studio:**
+   - Orquestación visual de agentes inteligentes con memoria persistente, integración con herramientas locales y webhooks para automatizar procesos empresariales.
+   - Portal: https://openclaw.auraflowtech.lat
+
+4. **Telecomunicaciones & Redes FTTH/GPON (RE&COM):**
+   - Diagnóstico perimetral, mapeo geoespacial interactivo de cajas NAP, OLTs y puertos de fibra óptica para proveedores de internet (ISP).
+
+5. **AuraFlow Radio PTT Táctico:**
+   - Sistema de comunicación Push-To-Talk web/móvil con localización GPS en tiempo real para flotas y seguridad privada.
+   - Portal: https://radio.auraflowtech.lat
+
+6. **Ministerio Digital Cristiano (Pulso de Fe):**
+   - Plataforma ministerial con Biblia Online, devocional diario por agente IA, alabanza y peticiones de oración en vivo.
+   - Portal: https://pulsodefe.auraflowtech.lat
+   - Canal YouTube: https://www.youtube.com/@PulsodeFe-ofc
+   - TikTok: https://www.tiktok.com/@pulso.de.fe

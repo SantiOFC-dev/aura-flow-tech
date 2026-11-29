@@ -1,16 +1,16 @@
 <!DOCTYPE html>
-<html lang="es" class="scroll-smooth">
+<html lang="es" class="scroll-smooth dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Servicios de IA, Bots WhatsApp, Redes & Software | AuraFlow Tech (ex Zona Sur Tech)</title>
-  <meta name="description" content="AuraFlow Tech (Aura Flow Tech · anteriormente Zona Sur Tech en Pérez Zeledón, Costa Rica): servicios profesionales de Inteligencia Artificial, Bots de WhatsApp y Telegram, Redes VPN/ISP, Facturación Electrónica v4.4 y Desarrollo Web por el Ing. Santiago Delgado Leiva." />
-  <meta name="keywords" content="AuraFlow Tech servicios, Aura Flow Tech, Zona Sur Tech, ZonaSurTech, bots WhatsApp Costa Rica, desarrollo web Pérez Zeledón Costa Rica, redes VPN FTTH, Ing. Santiago Delgado Leiva" />
+  <title>Servicios de Ingeniería de Software, IA & Facturación v4.4 | AuraFlow Tech</title>
+  <meta name="description" content="AuraFlow Tech — Catálogo de servicios profesionales: Facturación Electrónica v4.4 Costa Rica, Bots de WhatsApp IA 24/7, Desarrollo de Software a la Medida, Redes VPN y Servidores Cloud por el Ing. Santiago Delgado Leiva (AI Lounge Member #6,519)." />
+  <meta name="keywords" content="AuraFlow Tech servicios, facturación electrónica costa rica v4.4, bots de whatsapp costa rica, desarrollo software a medida pérez zeledón, redes vpn mikrotik ruijie, santiago delgado leiva, ai lounge" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://auraflowtech.lat/servicios" />
   <meta property="og:site_name" content="AuraFlow Tech" />
-  <meta property="og:title" content="Servicios de IA, Redes & Software | AuraFlow Tech" />
-  <meta property="og:description" content="Bots de WhatsApp IA 24/7, Facturación Electrónica v4.4, Redes VPN/FTTH y Software a Medida en Costa Rica." />
+  <meta property="og:title" content="Servicios Profesionales de Software, IA & Cloud | AuraFlow Tech" />
+  <meta property="og:description" content="Facturación Electrónica v4.4, Bots IA, Software a Medida y Redes por Ing. Santiago Delgado Leiva en Costa Rica." />
   <meta property="og:url" content="https://auraflowtech.lat/servicios" />
   <meta property="og:image" content="https://auraflowtech.lat/og-image.png" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -22,193 +22,460 @@
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       background: #070b14;
       color: #f1f5f9;
-      background-image:
-        radial-gradient(at 15% 10%, rgba(56, 189, 248, 0.16) 0px, transparent 50%),
-        radial-gradient(at 85% 20%, rgba(139, 92, 246, 0.14) 0px, transparent 50%);
+      overflow-x: hidden;
     }
-    .glass {
-      background: rgba(15, 23, 42, 0.65);
-      backdrop-filter: blur(18px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
+    .glass-card {
+      background: rgba(13, 21, 39, 0.72);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .glass-card:hover {
+      border-color: rgba(56, 189, 248, 0.35);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 30px -10px rgba(14, 165, 233, 0.2);
     }
   </style>
 </head>
-<body class="antialiased min-h-screen">
+<body class="antialiased min-h-screen flex flex-col justify-between selection:bg-cyan-500 selection:text-black">
 
-  <header class="sticky top-0 z-40 border-b border-white/10 bg-slate-950/75 backdrop-blur-md">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-      <a href="/" class="flex items-center gap-2 text-sm font-bold text-white hover:text-sky-300 transition-colors">
-        <span>←</span>
-        <span>AuraFlow</span>
+  <!-- Sticky Header -->
+  <header class="sticky top-0 z-50 border-b border-white/10 bg-[#070b14]/80 backdrop-blur-xl">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      
+      <!-- Brand -->
+      <a href="/" class="flex items-center gap-3 group">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-400 via-indigo-500 to-purple-500 p-0.5 shadow-lg shadow-sky-500/20 group-hover:scale-105 transition-transform">
+          <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center font-black text-sky-400 text-sm">
+            AF
+          </div>
+        </div>
+        <div class="flex flex-col">
+          <span class="font-extrabold text-base tracking-tight text-white group-hover:text-sky-300 transition-colors">AuraFlow Tech</span>
+          <span class="text-[10px] text-slate-400 font-medium -mt-1">Pérez Zeledón &bull; Costa Rica</span>
+        </div>
       </a>
-      <a href="#cotizar" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm transition-colors">
-        Solicitar Cotización
-      </a>
+
+      <!-- Center Nav Links -->
+      <nav class="hidden md:flex items-center gap-6 text-xs font-semibold text-slate-300">
+        <a href="/" class="hover:text-sky-400 transition-colors">Inicio</a>
+        <a href="/servicios" class="text-sky-400">Servicios</a>
+        <a href="https://factura.auraflowtech.lat" target="_blank" rel="noopener" class="hover:text-sky-400 transition-colors">Facturación v4.4</a>
+        <a href="/#citas" class="hover:text-sky-400 transition-colors">Agendar Videollamada</a>
+        <a href="/support/" class="hover:text-sky-400 transition-colors">Soporte</a>
+      </nav>
+
+      <!-- Right CTAs -->
+      <div class="flex items-center gap-2.5">
+        <a href="https://app.auraflowtech.lat" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 text-slate-950 font-black text-xs shadow-md shadow-emerald-500/20 transition-all">
+          <span>🚀</span>
+          <span>Entrar a la Plataforma (24h Gratis)</span>
+        </a>
+        <a href="https://ai.lounge.ai/r/@santiofc-dev" target="_blank" rel="noopener noreferrer" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500/10 border border-orange-500/30 text-orange-300 font-bold text-xs hover:bg-orange-500/20 transition-colors" title="Miembro Verificado AI Lounge #6,519 · Founder L2">
+          <span>🟠</span>
+          <span>AI Lounge Member</span>
+        </a>
+        <a href="https://cal.com/santidelgados" target="_blank" rel="noopener" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-xs border border-white/10 transition-all">
+          📅 Agendar Cita
+        </a>
+      </div>
+
     </div>
   </header>
 
-  <main class="max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-14">
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-16 flex-1">
 
     <!-- Hero -->
     <section class="text-center max-w-3xl mx-auto space-y-5">
-      <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs font-semibold">
-        🇨🇷 Atención en Costa Rica y Remoto Global
-      </span>
-      <h1 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-tight">
-        Soluciones reales en <span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-indigo-400">IA, Redes y Software</span> para tu negocio
+      <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs font-semibold">
+        <span>🇨🇷</span>
+        <span>Ingeniería Tecnológica en Costa Rica &bull; Remoto Global</span>
+      </div>
+      
+      <h1 class="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight">
+        Servicios Profesionales de <span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-indigo-300 to-purple-400">Software, IA &amp; Cloud</span>
       </h1>
-      <p class="text-sm sm:text-base text-slate-300 leading-relaxed">
-        Soy el <strong class="text-white">Ing. Santiago Delgado Leiva</strong>. Implemento sistemas listos para producir desde el primer día: asistentes inteligentes, automatizaciones, redes seguras y plataformas web a la medida.
+      
+      <p class="text-sm sm:text-base text-slate-300 leading-relaxed font-normal">
+        Implementaciones listas para producir con altos estándares de fiabilidad y seguridad por el 
+        <strong class="text-white">Ing. Santiago Delgado Leiva</strong>. Desde facturación electrónica con el Ministerio de Hacienda hasta agentes autónomos multicanal y arquitectura cloud.
       </p>
+
       <div class="flex flex-wrap justify-center gap-3 pt-2">
-        <a href="#cotizar" class="px-6 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors shadow-lg shadow-sky-500/20">
-          Cotizar mi Proyecto
+        <a href="https://app.auraflowtech.lat" class="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-500 hover:from-emerald-300 hover:to-cyan-400 text-slate-950 font-black text-sm shadow-xl shadow-emerald-500/25 transition-all flex items-center gap-2">
+          <span>🚀</span>
+          <span>Entrar a la Plataforma (24h Gratis)</span>
         </a>
-        <a href="https://wa.me/50689418680?text=Hola%20Santiago%2C%20me%20interesa%20cotizar%20un%20servicio." target="_blank" rel="noopener" class="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition-colors">
-          💬 Escribir por WhatsApp
+        <a href="#cotizar" class="px-5 py-3.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-sky-500/20 transition-all">
+          Solicitar Cotización Directa
+        </a>
+        <a href="#citas" class="px-5 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white border border-slate-700/80 font-bold text-sm transition-all flex items-center gap-2">
+          <span>📅</span>
+          <span>Agendar Videollamada Técnica</span>
         </a>
       </div>
     </section>
 
-    <!-- Catálogo de Servicios -->
-    <section class="grid grid-cols-1 md:grid-cols-2 gap-5">
-      <div class="glass rounded-3xl p-6 space-y-4">
-        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-2xl shadow-lg">💬</div>
-        <div>
-          <h2 class="text-lg font-bold text-white">Bots de WhatsApp & Telegram con IA 24/7</h2>
-          <p class="text-sm text-slate-300 mt-1.5 leading-relaxed">
-            Atención automática a clientes con respuestas naturales, comprensión de notas de voz, panel privado de control, bloqueo de usuarios y alertas directas.
-          </p>
-        </div>
-        <ul class="text-xs text-slate-400 space-y-1.5 pt-1">
-          <li>✓ Entrenado con la información de tu negocio</li>
-          <li>✓ Panel web para ver y responder chats en vivo</li>
-          <li>✓ Integración con citas, pedidos o soporte</li>
-        </ul>
+    <!-- Catálogo de Servicios Core -->
+    <section class="space-y-6">
+      <div class="text-center space-y-1">
+        <span class="text-xs font-bold text-sky-400 uppercase tracking-widest">Especialidades</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-white">Soluciones que impulsan tu Operación</h2>
       </div>
 
-      <div class="glass rounded-3xl p-6 space-y-4">
-        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-2xl shadow-lg">⚡</div>
-        <div>
-          <h2 class="text-lg font-bold text-white">Páginas Web, Sistemas & Automatización</h2>
-          <p class="text-sm text-slate-300 mt-1.5 leading-relaxed">
-            Sitios web modernos, paneles administrativos a la medida, conexión con APIs y flujos automáticos para eliminar tareas repetitivas en tu empresa.
-          </p>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        
+        <!-- Facturación v4.4 -->
+        <div class="glass-card rounded-3xl p-6 space-y-4">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-2xl shadow-lg shadow-emerald-500/20">🧾</div>
+          <div>
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-white">Facturación v4.4 Hacienda</h3>
+              <span class="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">Costa Rica</span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+              Cumplimiento 100% legal con el Ministerio de Hacienda: firma XML con certificado criptográfico .p12, catálogo CABYS oficial, envío automático a clientes y respaldo en la nube.
+            </p>
+          </div>
+          <ul class="text-xs text-slate-400 space-y-1.5 pt-1 border-t border-white/5">
+            <li>✓ Emisión de FE, TE, NC, ND y Tiquetes</li>
+            <li>✓ Validación criptográfica instantánea ATV</li>
+            <li>✓ Portal web accesible desde celular y PC</li>
+          </ul>
+          <div class="pt-2">
+            <a href="https://cal.com/santidelgados/facturacion-cr" target="_blank" rel="noopener" class="text-xs text-sky-400 font-bold hover:underline inline-flex items-center gap-1">
+              Agendar Asesoría v4.4 (20 min) ↗
+            </a>
+          </div>
         </div>
-        <ul class="text-xs text-slate-400 space-y-1.5 pt-1">
-          <li>✓ Diseño rápido, adaptable a celular y con SSL</li>
-          <li>✓ Paneles de control con usuarios y reportes</li>
-          <li>✓ Automatizaciones conectadas a Telegram/WhatsApp</li>
-        </ul>
+
+        <!-- Bots WhatsApp & Telegram IA -->
+        <div class="glass-card rounded-3xl p-6 space-y-4">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-2xl shadow-lg shadow-cyan-500/20">🤖</div>
+          <div>
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-white">Bots WhatsApp & IA 24/7</h3>
+              <span class="text-[10px] font-bold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-500/20">Multi-Agente</span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+              Atención al cliente inteligente con respuestas fluidas y contexto de tu catálogo. Transcripción de audios, agendamiento de citas y derivación inteligente a tu equipo.
+            </p>
+          </div>
+          <ul class="text-xs text-slate-400 space-y-1.5 pt-1 border-t border-white/5">
+            <li>✓ Conexión Baileys multi-dispositivo</li>
+            <li>✓ Panel web de auditoría de conversaciones</li>
+            <li>✓ Alertas instantáneas a Telegram/WhatsApp</li>
+          </ul>
+          <div class="pt-2">
+            <a href="https://cal.com/santidelgados/software-a-medida" target="_blank" rel="noopener" class="text-xs text-cyan-400 font-bold hover:underline inline-flex items-center gap-1">
+              Cotizar Bot Inteligente (45 min) ↗
+            </a>
+          </div>
+        </div>
+
+        <!-- Software a Medida & SaaS -->
+        <div class="glass-card rounded-3xl p-6 space-y-4">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-2xl shadow-lg shadow-purple-500/20">⚡</div>
+          <div>
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-white">Software a la Medida & Web</h3>
+              <span class="text-[10px] font-bold text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-full border border-purple-500/20">Full-Stack</span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+              Plataformas SaaS de alta demanda, sistemas internos de gestión, integración con APIs externas, pagos y paneles analíticos modernos con arquitectura reactiva.
+            </p>
+          </div>
+          <ul class="text-xs text-slate-400 space-y-1.5 pt-1 border-t border-white/5">
+            <li>✓ Frontend ultra rápido con Tailwind & React</li>
+            <li>✓ Microservicios en Node.js, Python o Go</li>
+            <li>✓ Base de datos PostgreSQL / SQLite / Redis</li>
+          </ul>
+          <div class="pt-2">
+            <a href="https://cal.com/santidelgados/software-a-medida" target="_blank" rel="noopener" class="text-xs text-purple-400 font-bold hover:underline inline-flex items-center gap-1">
+              Diseñar Plataforma a Medida ↗
+            </a>
+          </div>
+        </div>
+
+        <!-- Redes VPN & Servidores ISP -->
+        <div class="glass-card rounded-3xl p-6 space-y-4">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center text-2xl shadow-lg shadow-blue-500/20">📡</div>
+          <div>
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-white">Redes VPN, ISP & Monitoreo</h3>
+              <span class="text-[10px] font-bold text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-full border border-sky-500/20">Infraestructura</span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+              Interconexión segura de sucursales vía WireGuard o IPsec, configuración de routers MikroTik / Ruijie, escaneo de red FTTH y monitoreo 24/7 con centinela automático.
+            </p>
+          </div>
+          <ul class="text-xs text-slate-400 space-y-1.5 pt-1 border-t border-white/5">
+            <li>✓ Túneles VPN punto a punto con cifrado militar</li>
+            <li>✓ Detección de caídas de enlace en menos de 10s</li>
+            <li>✓ Diagnóstico de tráfico y firewalling avanzado</li>
+          </ul>
+          <div class="pt-2">
+            <a href="https://cal.com/santidelgados/soporte-tecnico" target="_blank" rel="noopener" class="text-xs text-sky-400 font-bold hover:underline inline-flex items-center gap-1">
+              Agendar Soporte de Redes (30 min) ↗
+            </a>
+          </div>
+        </div>
+
+        <!-- Nube Privada & LLMs On-Premise -->
+        <div class="glass-card rounded-3xl p-6 space-y-4">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-500 to-pink-600 flex items-center justify-center text-2xl shadow-lg shadow-pink-500/20">🧠</div>
+          <div>
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-white">Nube Privada & LLMs Locales</h3>
+              <span class="text-[10px] font-bold text-pink-400 bg-pink-500/10 px-2 py-0.5 rounded-full border border-pink-500/20">Privacidad</span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+              Despliegue de modelos de IA locales (Ollama / DeepSeek / vLLM) en tu propia infraestructura para garantizar total confidencialidad de tus datos corporativos sin pagar por token.
+            </p>
+          </div>
+          <ul class="text-xs text-slate-400 space-y-1.5 pt-1 border-t border-white/5">
+            <li>✓ Cero fuga de datos a proveedores externos</li>
+            <li>✓ Almacenamiento seguro de archivos y backups</li>
+            <li>✓ Nube privada con autenticación multifactor</li>
+          </ul>
+          <div class="pt-2">
+            <a href="https://cal.com/santidelgados/30min" target="_blank" rel="noopener" class="text-xs text-pink-400 font-bold hover:underline inline-flex items-center gap-1">
+              Consultar Arquitectura Privada ↗
+            </a>
+          </div>
+        </div>
+
+        <!-- Soporte Técnico Especializado & SLAs -->
+        <div class="glass-card rounded-3xl p-6 space-y-4">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-2xl shadow-lg shadow-amber-500/20">🛠️</div>
+          <div>
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-white">Soporte Técnico & Mantenimiento</h3>
+              <span class="text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">SLA 24/7</span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+              Mantenimiento preventivo y correctivo para servidores Linux, Nginx, bases de datos y contenedores Docker. Agente de correo inteligente bilingüe activo 24 horas.
+            </p>
+          </div>
+          <ul class="text-xs text-slate-400 space-y-1.5 pt-1 border-t border-white/5">
+            <li>✓ Atención directa por correo en support@auraflowtech.lat</li>
+            <li>✓ Respuestas automatizadas con IA en &lt; 2 minutos</li>
+            <li>✓ Auditorías de seguridad y optimización de latencia</li>
+          </ul>
+          <div class="pt-2">
+            <a href="/support/" class="text-xs text-amber-400 font-bold hover:underline inline-flex items-center gap-1">
+              Visitar Centro de Soporte ↗
+            </a>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Cal.com Direct Booking Section -->
+    <section id="citas" class="space-y-6 pt-4">
+      <div class="text-center space-y-1">
+        <span class="text-xs font-bold text-sky-400 uppercase tracking-widest">Atención Directa</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-white">Agenda una Videollamada Técnica</h2>
+        <p class="text-sm text-slate-400 max-w-xl mx-auto">
+          Elige la sesión que se adecúe a tu requerimiento y confirma tu espacio automáticamente en Google Meet / Cal Video:
+        </p>
       </div>
 
-      <div class="glass rounded-3xl p-6 space-y-4">
-        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-2xl shadow-lg">📡</div>
-        <div>
-          <h2 class="text-lg font-bold text-white">Redes, VPN (Ruijie / MikroTik) & ISP</h2>
-          <p class="text-sm text-slate-300 mt-1.5 leading-relaxed">
-            Interconexión segura de sucursales o routers mediante VPN, monitoreo 24/7 con alertas instantáneas de caídas, diagnóstico de red y soporte FTTH.
-          </p>
-        </div>
-        <ul class="text-xs text-slate-400 space-y-1.5 pt-1">
-          <li>✓ Túneles VPN seguros entre sedes y nube</li>
-          <li>✓ Alertas automáticas si se cae tu internet o equipo</li>
-          <li>✓ Escaneo, latencia y mapas de cobertura</li>
-        </ul>
-      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        
+        <a href="https://cal.com/santidelgados/15min" target="_blank" rel="noopener" class="glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 group">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">⚡</span>
+              <span class="text-[10px] font-bold text-sky-300 bg-sky-500/10 px-2 py-0.5 rounded-full border border-sky-500/20">15 min</span>
+            </div>
+            <h4 class="font-bold text-white text-sm group-hover:text-sky-300 transition-colors">Demostración Rápida</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">Conoce el funcionamiento de las plataformas y cotiza en minutos.</p>
+          </div>
+          <span class="text-xs text-sky-400 font-bold inline-flex items-center gap-1">Reservar Espacio →</span>
+        </a>
 
-      <div class="glass rounded-3xl p-6 space-y-4">
-        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-500 to-pink-600 flex items-center justify-center text-2xl shadow-lg">🧠</div>
-        <div>
-          <h2 class="text-lg font-bold text-white">Nube Privada & IA Propia para Empresas</h2>
-          <p class="text-sm text-slate-300 mt-1.5 leading-relaxed">
-            Montaje de tu propio portal de IA privado (sin depender de suscripciones por usuario), nube privada de archivos/fotos y servidores dedicados listos.
-          </p>
-        </div>
-        <ul class="text-xs text-slate-400 space-y-1.5 pt-1">
-          <li>✓ Chat IA privado bajo tu propio dominio</li>
-          <li>✓ Nube de fotos y documentos 100% tuya</li>
-          <li>✓ Respaldos automáticos y mantenimiento</li>
-        </ul>
+        <a href="https://cal.com/santidelgados/facturacion-cr" target="_blank" rel="noopener" class="glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 group">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">🧾</span>
+              <span class="text-[10px] font-bold text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">20 min</span>
+            </div>
+            <h4 class="font-bold text-white text-sm group-hover:text-emerald-300 transition-colors">Facturación v4.4</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">Configuración de llave criptográfica .p12, ATV y emisión para tu negocio.</p>
+          </div>
+          <span class="text-xs text-emerald-400 font-bold inline-flex items-center gap-1">Reservar Espacio →</span>
+        </a>
+
+        <a href="https://cal.com/santidelgados/software-a-medida" target="_blank" rel="noopener" class="glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 group">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">🤖</span>
+              <span class="text-[10px] font-bold text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded-full border border-purple-500/20">45 min</span>
+            </div>
+            <h4 class="font-bold text-white text-sm group-hover:text-purple-300 transition-colors">Software &amp; Bots IA</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">Arquitectura y alcance técnico para tu nuevo sistema o agente automatizado.</p>
+          </div>
+          <span class="text-xs text-purple-400 font-bold inline-flex items-center gap-1">Reservar Espacio →</span>
+        </a>
+
+        <a href="https://cal.com/santidelgados/soporte-tecnico" target="_blank" rel="noopener" class="glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 group">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">📡</span>
+              <span class="text-[10px] font-bold text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">30 min</span>
+            </div>
+            <h4 class="font-bold text-white text-sm group-hover:text-amber-300 transition-colors">Soporte e Infraestructura</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">Diagnóstico de servidores, túneles VPN, caídas de red y seguridad.</p>
+          </div>
+          <span class="text-xs text-amber-400 font-bold inline-flex items-center gap-1">Reservar Espacio →</span>
+        </a>
+
       </div>
     </section>
 
     <!-- Demo Interactivo: Asistente IA Comercial -->
-    <section class="glass rounded-3xl p-6 sm:p-8 max-w-3xl mx-auto space-y-4">
+    <section class="glass-card rounded-3xl p-6 sm:p-8 max-w-3xl mx-auto space-y-4">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-lg sm:text-xl font-bold text-white">🤖 Prueba nuestro Asistente IA en vivo</h2>
-          <p class="text-xs text-slate-400">Pregúntale sobre cualquiera de nuestros servicios antes de cotizar.</p>
+          <h3 class="text-lg sm:text-xl font-bold text-white">🤖 Asistente IA de AuraFlow en Vivo</h3>
+          <p class="text-xs text-slate-400">Pregúntale en tiempo real sobre cualquiera de nuestras soluciones técnicas.</p>
         </div>
-        <span class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">● En línea</span>
+        <span class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium">● Activo 24/7</span>
       </div>
 
-      <div id="srvChatBox" class="bg-slate-950/70 border border-white/10 rounded-2xl p-4 h-56 overflow-y-auto space-y-3 text-sm">
+      <div id="srvChatBox" class="bg-slate-950/80 border border-white/10 rounded-2xl p-4 h-56 overflow-y-auto space-y-3 text-sm">
         <div class="bg-slate-800/80 text-slate-200 rounded-2xl rounded-tl-sm px-3.5 py-2.5 max-w-[85%] text-xs sm:text-sm">
-          👋 ¡Hola! Soy el asistente de <strong>Santiago Delgado</strong>. ¿Qué tipo de solución necesitas hoy (bot de WhatsApp, página web, red VPN o nube privada)?
+          👋 ¡Hola! Soy el asistente virtual de <strong>AuraFlow Tech</strong>. ¿En qué podemos apoyarte hoy (Facturación v4.4, bots de WhatsApp, software a la medida o redes VPN)?
         </div>
       </div>
 
       <form id="srvChatForm" class="flex gap-2">
-        <input id="srvChatInput" type="text" placeholder="Ej: ¿Cómo funciona el bot de WhatsApp para mi negocio?" class="flex-1 bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none" />
-        <button id="srvChatBtn" type="submit" class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors">
+        <input id="srvChatInput" type="text" placeholder="Ej: ¿Cómo funciona el bot de WhatsApp o el facturador electrónico?" class="flex-1 bg-slate-950/90 border border-slate-700/80 rounded-xl px-4 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none" />
+        <button id="srvChatBtn" type="submit" class="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors shadow-md shadow-sky-500/20">
           Enviar
         </button>
       </form>
     </section>
 
-    <!-- Formulario de Cotización conectado a Telegram -->
-    <section id="cotizar" class="glass rounded-3xl p-6 sm:p-10 max-w-3xl mx-auto space-y-6">
+    <!-- Formulario de Cotización -->
+    <section id="cotizar" class="glass-card rounded-3xl p-6 sm:p-10 max-w-3xl mx-auto space-y-6">
       <div class="space-y-1">
-        <h2 class="text-2xl font-bold text-white">Solicita tu Cotización</h2>
-        <p class="text-sm text-slate-400">Cuéntame qué necesitas; recibo tu solicitud al instante y te respondo directo.</p>
+        <h3 class="text-2xl font-bold text-white">Solicita tu Propuesta o Cotización</h3>
+        <p class="text-sm text-slate-400">Envíanos los requerimientos de tu empresa y recibirás atención directa de nuestro equipo:</p>
       </div>
 
       <form id="quoteForm" class="space-y-4">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="block text-xs text-slate-300 mb-1.5 font-medium">Tu Nombre *</label>
-            <input id="qNombre" type="text" required placeholder="Ej: Carlos Mora" class="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none" />
+            <label class="block text-xs text-slate-300 mb-1.5 font-medium">Nombre o Razón Social *</label>
+            <input id="qNombre" type="text" required placeholder="Ej: Carlos Mora / Distribuidora del Sur" class="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none" />
           </div>
           <div>
-            <label class="block text-xs text-slate-300 mb-1.5 font-medium">WhatsApp o Correo *</label>
-            <input id="qContacto" type="text" required placeholder="Ej: +506 8888-7777 o correo" class="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none" />
+            <label class="block text-xs text-slate-300 mb-1.5 font-medium">WhatsApp o Correo Oficial *</label>
+            <input id="qContacto" type="text" required placeholder="Ej: +506 8888-7777 / carlos@empresa.com" class="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none" />
           </div>
         </div>
 
         <div>
-          <label class="block text-xs text-slate-300 mb-1.5 font-medium">Servicio de interés</label>
+          <label class="block text-xs text-slate-300 mb-1.5 font-medium">Servicio Principal Requerido</label>
           <select id="qServicio" class="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none">
-            <option value="Bot de WhatsApp / Telegram con IA">Bot de WhatsApp / Telegram con IA 24/7</option>
+            <option value="Facturación Electrónica v4.4 Costa Rica">Facturación Electrónica v4.4 Costa Rica</option>
+            <option value="Bot de WhatsApp / Telegram con IA 24/7">Bot de WhatsApp / Telegram con IA 24/7</option>
             <option value="Página Web, Sistema a Medida o Automatización">Página Web, Sistema a Medida o Automatización</option>
             <option value="Redes, VPN, Monitoreo o Soporte ISP">Redes, VPN, Monitoreo o Soporte ISP</option>
-            <option value="Nube Privada / IA Propia">Nube Privada / IA Propia para Empresa</option>
-            <option value="Otro Proyecto">Otro Proyecto / Asesoría</option>
+            <option value="Nube Privada / IA Propia">Nube Privada / LLM On-Premise para Empresa</option>
+            <option value="Otro Proyecto">Otro Proyecto / Asesoría Técnica</option>
           </select>
         </div>
 
         <div>
-          <label class="block text-xs text-slate-300 mb-1.5 font-medium">Cuéntame brevemente qué quieres lograr</label>
-          <textarea id="qDetalle" rows="3" placeholder="Ej: Quiero un bot de WhatsApp que atienda citas y responda preguntas frecuentes..." class="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none"></textarea>
+          <label class="block text-xs text-slate-300 mb-1.5 font-medium">Descripción del requerimiento</label>
+          <textarea id="qDetalle" rows="3" placeholder="Detalla qué solución necesitas implementar, usuarios previstos o dudas técnicas..." class="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 focus:outline-none"></textarea>
         </div>
 
-        <button id="btnSendQuote" type="submit" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors">
-          Enviar Solicitud →
+        <button id="btnSendQuote" type="submit" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-500 hover:from-sky-300 hover:to-cyan-400 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-sky-500/20">
+          Enviar Solicitud a Ingeniería →
         </button>
         <p id="qStatus" class="hidden text-xs"></p>
       </form>
     </section>
 
+    <!-- Founder Credibility Card -->
+    <section class="max-w-4xl mx-auto">
+      <div class="glass-card rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row items-center gap-6">
+        <div class="relative shrink-0">
+          <img src="/avatar-santiago.png" alt="Ing. Santiago Delgado Leiva" class="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover shadow-2xl border-2 border-sky-400/40" />
+          <span class="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500 border-2 border-slate-950 flex items-center justify-center text-[10px]" title="Activo y Disponible">
+            <span class="w-2 h-2 rounded-full bg-white animate-ping"></span>
+          </span>
+        </div>
+        <div class="space-y-2 text-center sm:text-left flex-1">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <h3 class="text-xl font-bold text-white">Ing. Santiago Delgado Leiva</h3>
+            <span class="text-xs font-semibold text-sky-400">Pérez Zeledón, Costa Rica 🇨🇷</span>
+          </div>
+          <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
+            <a href="https://ai.lounge.ai/r/@santiofc-dev" target="_blank" rel="noopener noreferrer" class="px-2.5 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/30 text-orange-300 text-[11px] font-bold hover:bg-orange-500/25 transition-colors flex items-center gap-1">
+              <span>🟠</span>
+              <span>AI Lounge Member #6,519 &bull; Founder L2</span>
+            </a>
+            <span class="px-2.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[11px] font-bold">
+              Full Stack &bull; AI &amp; Cloud Architect
+            </span>
+          </div>
+          <p class="text-sm text-slate-300 leading-relaxed pt-1">
+            Fundador de AuraFlow Tech. Diseña y despliega sistemas empresariales de misión crítica, infraestructura cloud auto-gestionada y asistentes con inteligencia artificial integrados directamente al flujo de negocio.
+          </p>
+          <div class="pt-2 flex flex-wrap items-center justify-center sm:justify-start gap-3 text-xs">
+            <a href="https://ai.lounge.ai/r/@santiofc-dev" target="_blank" rel="noopener" class="text-orange-400 font-bold hover:underline">🟠 AI Lounge</a>
+            <span class="text-slate-600">&bull;</span>
+            <a href="https://wa.me/50689418680" target="_blank" rel="noopener" class="text-emerald-400 font-semibold hover:underline">💬 WhatsApp Directo</a>
+            <span class="text-slate-600">&bull;</span>
+            <a href="mailto:support@auraflowtech.lat" class="text-sky-400 font-semibold hover:underline">📧 support@auraflowtech.lat</a>
+            <span class="text-slate-600">&bull;</span>
+            <a href="https://github.com/SantiOFC-dev" target="_blank" rel="noopener" class="text-slate-400 font-semibold hover:underline">💻 GitHub</a>
+            <span class="text-slate-600">&bull;</span>
+            <a href="/contacto" class="text-purple-400 font-semibold hover:underline">📇 Tarjeta de Contacto</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
-  <footer class="border-t border-white/10 py-8 text-center text-xs text-slate-500 space-y-2">
-    <div>© <span id="yr"></span> Ing. Santiago Delgado Leiva — <a href="mailto:support@auraflowtech.lat" class="text-sky-400 hover:underline">support@auraflowtech.lat</a></div>
-    <div><a href="/cotizador/" class="text-slate-600 hover:text-slate-400 transition-colors">Acceso Admin (CRM & Cotizador)</a></div>
+  <!-- Corporate Footer -->
+  <footer class="border-t border-white/10 bg-[#05080f] py-12 text-xs text-slate-400">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-2 font-bold text-white">
+          <span class="text-sky-400">⚡</span>
+          <span>AuraFlow Tech Costa Rica</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 sm:gap-6 font-medium">
+          <a href="/" class="hover:text-sky-400 transition-colors">Inicio</a>
+          <a href="/servicios" class="text-sky-400 transition-colors">Servicios</a>
+          <a href="/privacy" class="hover:text-sky-400 transition-colors">Privacidad</a>
+          <a href="/terms" class="hover:text-sky-400 transition-colors">Términos</a>
+          <a href="/support/" class="hover:text-sky-400 transition-colors">Soporte</a>
+          <a href="https://status.auraflowtech.lat" target="_blank" rel="noopener" class="hover:text-sky-400 transition-colors">Estado</a>
+        </div>
+      </div>
+
+      <div class="border-t border-white/5 pt-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div>&copy; 2026 AuraFlow Tech &bull; Ing. Santiago Delgado Leiva. Todos los derechos reservados.</div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span>Sistemas Cloud en Operación Continua</span>
+        </div>
+      </div>
+
+    </div>
   </footer>
 
   <script>
-    document.getElementById('yr').textContent = new Date().getFullYear();
-
     const srvSession = 's_' + Math.random().toString(36).slice(2, 10);
     const chatBox = document.getElementById('srvChatBox');
     function appendChat(text, isUser) {
@@ -268,7 +535,7 @@
         const data = await resp.json();
         if (resp.ok && data.ok) {
           status.className = 'text-xs text-emerald-400 font-semibold';
-          status.textContent = '✅ ¡Solicitud recibida! Me pondré en contacto contigo muy pronto.';
+          status.textContent = '✅ ¡Solicitud recibida! Te contactaremos con la propuesta técnica.';
           e.target.reset();
         } else {
           status.className = 'text-xs text-rose-400';
@@ -282,5 +549,163 @@
       }
     });
   </script>
+  <!-- Botón Flotante para Subir (Scroll to Top) -->
+  <button id="btn-back-to-top" onclick="window.scrollTo({top: 0, behavior: 'smooth'})" class="fixed bottom-24 right-6 z-40 p-3.5 rounded-full bg-slate-900/90 text-sky-400 border border-sky-500/30 shadow-2xl backdrop-blur-md opacity-0 pointer-events-none transition-all hover:bg-sky-500 hover:text-slate-950 hover:scale-110 active:scale-95" title="Subir al inicio">
+    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
+  </button>
+
+  <!-- Botón Disparador del Asistente IA Flotante -->
+  <div class="fixed bottom-6 right-6 z-50 flex items-center">
+    <button id="btn-open-ai-chat" onclick="toggleFloatingChat()" class="group relative flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-tr from-sky-400 via-indigo-500 to-cyan-400 p-0.5 shadow-2xl shadow-sky-500/30 hover:scale-105 active:scale-95 transition-all" title="Abrir Asistente IA 24/7">
+      <div class="w-full h-full rounded-full bg-slate-950 flex items-center justify-center text-2xl group-hover:bg-slate-900 transition-colors">
+        🤖
+      </div>
+      <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-slate-950 flex items-center justify-center">
+        <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
+      </span>
+      <span class="hidden sm:block absolute right-16 px-3 py-1.5 rounded-xl bg-slate-900/95 border border-sky-500/30 text-xs font-bold text-sky-300 shadow-xl whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+        💬 Asistente IA 24/7
+      </span>
+    </button>
+  </div>
+
+  <!-- Ventana Flotante del Asistente IA -->
+  <div id="floating-chat-window" class="hidden fixed bottom-24 right-4 sm:right-6 z-50 w-[92vw] sm:w-[380px] h-[530px] max-h-[82vh] flex flex-col rounded-3xl bg-slate-900/95 border border-sky-500/30 shadow-2xl backdrop-blur-2xl overflow-hidden transition-all animate-in fade-in slide-in-from-bottom-5">
+    
+    <!-- Header -->
+    <div class="p-4 bg-slate-950/80 border-b border-white/10 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="relative">
+          <img src="/avatar-santiago.png" alt="AuraFlow IA" class="w-9 h-9 rounded-full object-cover border border-sky-400/40 bg-slate-950" />
+          <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border border-slate-950"></span>
+        </div>
+        <div>
+          <h4 class="text-xs font-bold text-white flex items-center gap-1.5">
+            <span>Asistente AuraFlow IA</span>
+            <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20">24/7</span>
+          </h4>
+          <p class="text-[10px] text-slate-400">Ing. Santiago Delgado &bull; Costa Rica</p>
+        </div>
+      </div>
+      <button onclick="toggleFloatingChat()" class="text-slate-400 hover:text-white p-1 rounded-lg text-base leading-none transition-colors">
+        ✕
+      </button>
+    </div>
+
+    <!-- Messages Container -->
+    <div id="floatingChatMessages" class="flex-1 p-4 overflow-y-auto space-y-3 text-xs">
+      <div class="bg-slate-800/80 text-slate-200 rounded-2xl rounded-tl-sm p-3.5 space-y-2 border border-white/5">
+        <p>👋 ¡Hola! Soy el <strong>Asistente Inteligente de AuraFlow Tech</strong>.</p>
+        <p class="text-slate-300">¿En qué puedo ayudarte hoy sobre nuestras soluciones o proyectos?</p>
+        
+        <div class="pt-1 flex flex-wrap gap-1.5">
+          <button onclick="sendQuickPrompt('¿Cómo funciona la Facturación Electrónica v4.4?')" class="px-2.5 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/25 text-[10px] font-semibold transition-colors">
+            🧾 Facturación v4.4
+          </button>
+          <button onclick="sendQuickPrompt('¿Cómo crear un bot de WhatsApp con IA?')" class="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/25 text-[10px] font-semibold transition-colors">
+            🤖 Bots WhatsApp
+          </button>
+          <button onclick="sendQuickPrompt('¿Cómo entro a la plataforma con 24h gratis?')" class="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25 text-[10px] font-semibold transition-colors">
+            🚀 Prueba 24h en App
+          </button>
+          <button onclick="sendQuickPrompt('Quiero agendar una videollamada con Santiago')" class="px-2.5 py-1 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/25 text-[10px] font-semibold transition-colors">
+            📅 Agendar Cita
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Input Form -->
+    <form id="floatingChatForm" onsubmit="handleFloatingChatSubmit(event)" class="p-3 bg-slate-950/90 border-t border-white/10 flex items-center gap-2">
+      <input id="floatingChatInput" type="text" placeholder="Escribe tu consulta..." class="flex-1 bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none" />
+      <button type="submit" id="btnFloatingSend" class="p-2 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-500 hover:from-sky-300 hover:to-cyan-400 text-slate-950 font-bold transition-all shadow-md">
+        <svg class="w-4 h-4 transform rotate-90" fill="currentColor" viewBox="0 0 20 20"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z"/></svg>
+      </button>
+    </form>
+
+  </div>
+
+  <script>
+    window.addEventListener('scroll', function() {
+      const btn = document.getElementById('btn-back-to-top');
+      if (!btn) return;
+      if (window.scrollY > 280) {
+        btn.classList.remove('opacity-0', 'pointer-events-none');
+        btn.classList.add('opacity-100', 'pointer-events-auto');
+      } else {
+        btn.classList.add('opacity-0', 'pointer-events-none');
+        btn.classList.remove('opacity-100', 'pointer-events-auto');
+      }
+    });
+
+    function toggleFloatingChat() {
+      const chat = document.getElementById('floating-chat-window');
+      if (!chat) return;
+      const isHidden = chat.classList.contains('hidden');
+      chat.classList.toggle('hidden', !isHidden);
+      if (isHidden) {
+        setTimeout(() => document.getElementById('floatingChatInput')?.focus(), 100);
+      }
+    }
+
+    function sendQuickPrompt(promptText) {
+      const input = document.getElementById('floatingChatInput');
+      if (input) {
+        input.value = promptText;
+        document.getElementById('floatingChatForm').dispatchEvent(new Event('submit'));
+      }
+    }
+
+    async function handleFloatingChatSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('floatingChatInput');
+      const box = document.getElementById('floatingChatMessages');
+      const btn = document.getElementById('btnFloatingSend');
+      const msg = (input.value || '').trim();
+      if (!msg) return;
+
+      input.value = '';
+
+      const userDiv = document.createElement('div');
+      userDiv.className = 'ml-auto bg-sky-500 text-slate-950 font-semibold rounded-2xl rounded-tr-sm px-3.5 py-2 max-w-[85%] text-xs';
+      userDiv.textContent = msg;
+      box.appendChild(userDiv);
+      box.scrollTop = box.scrollHeight;
+
+      const typingDiv = document.createElement('div');
+      typingDiv.className = 'bg-slate-800/60 text-slate-400 rounded-2xl rounded-tl-sm px-3.5 py-2 max-w-[85%] text-xs italic animate-pulse';
+      typingDiv.textContent = 'Escribiendo respuesta...';
+      box.appendChild(typingDiv);
+      box.scrollTop = box.scrollHeight;
+
+      btn.disabled = true;
+
+      try {
+        const resp = await fetch('/api/wabot-chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg })
+        });
+        const data = await resp.json();
+        typingDiv.remove();
+
+        const aiDiv = document.createElement('div');
+        aiDiv.className = 'bg-slate-800/80 text-slate-200 rounded-2xl rounded-tl-sm px-3.5 py-2.5 max-w-[85%] text-xs space-y-1.5 whitespace-pre-wrap';
+        aiDiv.textContent = data.reply || 'Hola, ¿en qué te puedo asesorar?';
+        box.appendChild(aiDiv);
+      } catch (err) {
+        typingDiv.remove();
+        const errDiv = document.createElement('div');
+        errDiv.className = 'bg-rose-950/50 text-rose-300 rounded-2xl rounded-tl-sm px-3 py-2 text-xs';
+        errDiv.textContent = 'No pude conectar en este momento. Escríbenos directo a WhatsApp (+506 8941-8680).';
+        box.appendChild(errDiv);
+      } finally {
+        btn.disabled = false;
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+  </script>
+  <!-- AuraFlow Cookies Consent, Lead Capture & Protection -->
+  <script src="/cookies-guard.js"></script>
 </body>
 </html>

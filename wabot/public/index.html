@@ -11,6 +11,12 @@
   <meta property="og:description" content="Automatización inteligente de WhatsApp 24/7 creada por el Ing. Santiago Delgado Leiva en AuraFlow Tech Costa Rica." />
   <meta property="og:url" content="https://bot.auraflowtech.lat/" />
   <meta property="og:image" content="https://auraflowtech.lat/og-image.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AuraFlow" />
+  <link rel="apple-touch-icon" href="/bot-avatar.jpg" />
+  <meta name="theme-color" content="#000000" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -34,6 +40,175 @@
       --text-dim: #8e8e93;
       --safe-top: env(safe-area-inset-top, 0px);
       --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    body.theme-cyberpunk {
+      --border: rgba(0, 240, 255, 0.25);
+      --border-focus: #00f0ff;
+      --cyan: #00f0ff;
+      --wa-green: #39ff14;
+      --bg-card: #050811;
+      --bg-card-sub: #0b1120;
+      --bg-bubble-out: #0d282e;
+    }
+
+    body.theme-oled {
+      --border: rgba(255, 255, 255, 0.18);
+      --border-focus: #ffffff;
+      --cyan: #38bdf8;
+      --bg-card: #000000;
+      --bg-card-sub: #000000;
+      --bg-bubble-in: #121212;
+      --bg-bubble-out: #042f2e;
+    }
+
+    /* ==========================================================================
+       IANALITICS CLEAN SAAS THEME (Reference: ianalitic.com/capacitacion)
+       ========================================================================== */
+    body.theme-ianalitics {
+      --mk-primario: #191d66;
+      --mk-secundario: #35aad5;
+      --mk-secundario-texto: #257795;
+      --mk-fondo: #f8fafc;
+      --mk-texto: #12142e;
+      --muted: #5b5f78;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --line: #cbd5e1;
+      --line-soft: #e2e8f0;
+      
+      --bg-dark: #f8fafc;
+      --bg-card: #ffffff;
+      --bg-card-sub: #f1f5f9;
+      --bg-bubble-in: #ffffff;
+      --bg-bubble-out: #dcf8c6;
+      --bg-bubble-assist: #eaf5fa;
+      --border: #e2e8f0;
+      --border-focus: #35aad5;
+      --wa-green: #166534;
+      --wa-emerald: #00a884;
+      --cyan: #35aad5;
+      --amber: #d97706;
+      --rose: #dc2626;
+      --text: #12142e;
+      --text-muted: #5b5f78;
+      --text-dim: #94a3b8;
+      background-color: #f8fafc !important;
+      color: #12142e !important;
+    }
+
+    /* IAnalitics UI Overrides */
+    body.theme-ianalitics .header-bar {
+      background: #ffffff !important;
+      border-bottom: 1px solid #e2e8f0 !important;
+      color: #12142e !important;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+    }
+    body.theme-ianalitics .brand-text h1 { color: #191d66 !important; font-weight: 800; }
+    body.theme-ianalitics .brand-avatar { border: 1.5px solid #35aad5 !important; box-shadow: 0 2px 8px rgba(53, 170, 213, 0.25) !important; }
+    body.theme-ianalitics .pill-conn { background: #f0fdf4 !important; color: #166534 !important; border: 1px solid #86efac !important; font-weight: 600; }
+    body.theme-ianalitics .nav-segmented { background: #ffffff !important; border-bottom: 1px solid #e2e8f0 !important; }
+    body.theme-ianalitics .nav-tab { color: #5b5f78 !important; font-weight: 600; }
+    body.theme-ianalitics .nav-tab:hover { color: #191d66 !important; background: #f1f5f9 !important; }
+    body.theme-ianalitics .nav-tab.active { color: #191d66 !important; background: #eaf5fa !important; border: 1px solid #bae6fd !important; font-weight: 700 !important; }
+    body.theme-ianalitics .tab-pill { background: #191d66 !important; color: #ffffff !important; }
+    body.theme-ianalitics .chats-pane-list { background: #ffffff !important; border-right: 1px solid #e2e8f0 !important; }
+    body.theme-ianalitics .pane-list-header { background: #ffffff !important; border-bottom: 1px solid #e2e8f0 !important; }
+    body.theme-ianalitics .search-bar-input { background: #f1f5f9 !important; border: 1px solid #cbd5e1 !important; color: #12142e !important; }
+    body.theme-ianalitics .search-bar-input::placeholder { color: #94a3b8 !important; }
+    body.theme-ianalitics .filter-chip { background: #f1f5f9 !important; color: #5b5f78 !important; border: 1px solid #e2e8f0 !important; font-weight: 600; }
+    body.theme-ianalitics .filter-chip.active { background: #eaf5fa !important; color: #191d66 !important; border: 1px solid #35aad5 !important; font-weight: 700 !important; }
+    body.theme-ianalitics .chat-card { background: #ffffff !important; border-bottom: 1px solid #f1f5f9 !important; transition: all 0.15s ease !important; }
+    body.theme-ianalitics .chat-card:hover { background: #f8fafc !important; }
+    body.theme-ianalitics .chat-card.active { background: #eaf5fa !important; border-left: 3px solid #35aad5 !important; }
+    body.theme-ianalitics .contact-title { color: #191d66 !important; font-weight: 700 !important; }
+    body.theme-ianalitics .snippet-text { color: #5b5f78 !important; }
+    body.theme-ianalitics .timestamp { color: #94a3b8 !important; }
+    body.theme-ianalitics .pane-thread { background: #f8fafc !important; }
+    body.theme-ianalitics .thread-nav { background: #ffffff !important; border-bottom: 1px solid #e2e8f0 !important; color: #12142e !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03) !important; }
+    body.theme-ianalitics .thread-title-wrap h3 { color: #191d66 !important; font-weight: 700 !important; }
+    body.theme-ianalitics .thread-title-wrap p { color: #5b5f78 !important; }
+    body.theme-ianalitics .thread-quick-actions { background: #ffffff !important; border-bottom: 1px solid #e2e8f0 !important; }
+    body.theme-ianalitics .quick-chip-btn { background: #f1f5f9 !important; border: 1px solid #cbd5e1 !important; color: #334155 !important; }
+    body.theme-ianalitics .quick-chip-btn:hover { background: #eaf5fa !important; border-color: #35aad5 !important; color: #191d66 !important; }
+    body.theme-ianalitics .btn-header-action { background: #f1f5f9 !important; border: 1px solid #cbd5e1 !important; color: #334155 !important; font-weight: 600 !important; }
+    body.theme-ianalitics .btn-header-action:hover { background: #e2e8f0 !important; }
+    body.theme-ianalitics .btn-header-action.human-mode-active { background: #fffbeb !important; border-color: #fcd34d !important; color: #92400e !important; font-weight: 700 !important; }
+    body.theme-ianalitics .bubble-incoming { background: #ffffff !important; color: #12142e !important; border: 1px solid #e2e8f0 !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important; }
+    body.theme-ianalitics .bubble-outgoing { background: #eaf5fa !important; color: #191d66 !important; border: 1px solid #bae6fd !important; }
+    body.theme-ianalitics .bubble-header { color: #5b5f78 !important; font-weight: 700; }
+    body.theme-ianalitics .bubble-time { color: #94a3b8 !important; }
+    body.theme-ianalitics .thread-composer-wrap { background: #ffffff !important; border-top: 1px solid #e2e8f0 !important; }
+    body.theme-ianalitics .composer-textarea { background: #f1f5f9 !important; border: 1px solid #cbd5e1 !important; color: #12142e !important; }
+    body.theme-ianalitics .composer-textarea::placeholder { color: #94a3b8 !important; }
+    body.theme-ianalitics .btn-send { background: #191d66 !important; color: #ffffff !important; }
+    body.theme-ianalitics .btn-send:hover { background: #35aad5 !important; }
+    body.theme-ianalitics .settings-card,
+    body.theme-ianalitics .metric-card,
+    body.theme-ianalitics .lead-card,
+    body.theme-ianalitics .agent-card,
+    body.theme-ianalitics .card { background: #ffffff !important; border: 1px solid #e2e8f0 !important; color: #12142e !important; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important; }
+    body.theme-ianalitics .settings-card h3,
+    body.theme-ianalitics .metric-card h3,
+    body.theme-ianalitics .agent-card h3 { color: #191d66 !important; font-weight: 700 !important; }
+    body.theme-ianalitics input,
+    body.theme-ianalitics select,
+    body.theme-ianalitics textarea { background: #ffffff !important; border: 1px solid #cbd5e1 !important; color: #12142e !important; }
+
+    /* Badges IAnalitics */
+    .badge-role-pill {
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+    }
+    .badge-role-pill.badge-ia {
+      background: #eaf5fa;
+      color: #191d66;
+      border: 1px solid #bae6fd;
+    }
+    .badge-role-pill.badge-tu {
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #cbd5e1;
+    }
+    .badge-role-pill.badge-humano {
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+    .badge-mode-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .badge-mode-pill.ai {
+      background: #eaf5fa;
+      color: #191d66;
+      border: 1px solid #bae6fd;
+    }
+    .badge-mode-pill.human {
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+
+    .thread-quick-actions {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 6px 14px;
+      background: rgba(20, 20, 24, 0.7);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
     }
 
     * {
@@ -159,27 +334,29 @@
       }
       .nav-segmented {
         position: fixed;
-        bottom: max(12px, var(--safe-bottom));
-        left: 14px;
-        right: 14px;
+        bottom: max(10px, var(--safe-bottom));
+        left: 8px;
+        right: 8px;
         z-index: 90;
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        background: rgba(28, 28, 30, 0.78);
-        backdrop-filter: blur(26px) saturate(180%);
-        -webkit-backdrop-filter: blur(26px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        border-radius: 28px;
-        padding: 5px;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+        grid-template-columns: repeat(6, 1fr);
+        background: rgba(24, 24, 28, 0.88);
+        backdrop-filter: blur(30px) saturate(200%);
+        -webkit-backdrop-filter: blur(30px) saturate(200%);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 22px;
+        padding: 3px;
+        box-shadow: 0 12px 35px rgba(0, 0, 0, 0.65);
       }
       .nav-tab {
-        padding: 8px 4px !important;
-        font-size: 0.7rem !important;
+        padding: 6px 1px !important;
+        font-size: 0.59rem !important;
         flex-direction: column;
         gap: 2px;
         justify-content: center;
-        border-radius: 22px;
+        align-items: center;
+        border-radius: 16px;
+        text-align: center;
       }
       .nav-tab.active {
         background: rgba(255, 255, 255, 0.14) !important;
@@ -1047,12 +1224,309 @@
         display: none;
       }
     }
+  
+    /* --- NEW FEATURES: LEADS CRM, AI SANDBOX & AGENTS --- */
+    .tab-pill {
+      background: #0a84ff;
+      color: #ffffff;
+      font-size: 0.58rem;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 99px;
+      margin-left: 2px;
+      display: inline-block;
+      line-height: 1.2;
+    }
+    .tab-icon {
+      font-size: 1.05rem;
+      line-height: 1;
+      display: block;
+    }
+    .tab-label {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      font-weight: 700;
+    }
+
+    /* Leads CRM Pipeline */
+    .lead-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 550px) {
+      .lead-kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+    .lead-kpi-card {
+      background: rgba(28, 28, 30, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 8px;
+      text-align: center;
+    }
+    .lead-kpi-val {
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: #0a84ff;
+      display: block;
+    }
+    .lead-kpi-lbl {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .lead-card {
+      background: rgba(24, 24, 28, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: all 0.2s ease;
+    }
+    .lead-card:hover {
+      border-color: rgba(10, 132, 255, 0.4);
+      background: rgba(28, 28, 32, 0.95);
+    }
+    .lead-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .lead-name {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: #fff;
+    }
+    .lead-company {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+    .lead-phone-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: rgba(37, 211, 102, 0.15);
+      border: 1px solid rgba(37, 211, 102, 0.4);
+      color: var(--wa-green);
+      text-decoration: none;
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      transition: background 0.15s;
+    }
+    .lead-phone-btn:hover {
+      background: rgba(37, 211, 102, 0.28);
+    }
+    .lead-plan-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(10, 132, 255, 0.15);
+      border: 1px solid rgba(10, 132, 255, 0.3);
+      color: var(--cyan);
+    }
+    .lead-status-select {
+      background: #1c1c1e;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fff;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      outline: none;
+    }
+
+    /* Agents Studio Grid */
+    .agents-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .agent-card {
+      background: rgba(24, 24, 28, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.2s ease;
+    }
+    .agent-card:hover {
+      border-color: rgba(10, 132, 255, 0.5);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    }
+    .agent-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .agent-avatar {
+      font-size: 1.85rem;
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .agent-title-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .agent-name {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .agent-slug {
+      font-size: 0.68rem;
+      font-family: var(--font-mono);
+      color: var(--cyan);
+      opacity: 0.85;
+    }
+    .agent-role {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+    .agent-tools-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .agent-tool-chip {
+      font-size: 0.65rem;
+      font-family: var(--font-mono);
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #93c5fd;
+    }
+    .agent-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 8px;
+      margin-top: 4px;
+    }
+    .agent-runs-badge {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    /* AI Sandbox Tester Card */
+    .ai-sandbox-card {
+      background: linear-gradient(135deg, rgba(28, 28, 32, 0.95), rgba(15, 23, 42, 0.9));
+      border: 1px solid rgba(10, 132, 255, 0.4);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+    .quick-chips-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+    }
+    .quick-chip-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #e2e8f0;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 99px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .quick-chip-btn:hover {
+      background: rgba(10, 132, 255, 0.2);
+      border-color: var(--cyan);
+      color: #fff;
+    }
+    .ai-sandbox-response {
+      background: rgba(6, 9, 19, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 14px;
+      margin-top: 12px;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      color: #cbd5e1;
+      display: none;
+      word-break: break-word;
+    }
+
   </style>
+<script src="https://app.auraflowtech.lat/sso.js"></script>
 </head>
 <body>
 
   <!-- Toast Notification -->
   <div class="toast" id="toast"></div>
+
+  <!-- Lead Direct WhatsApp Composer Modal -->
+  <div class="auth-overlay" id="lead-composer-modal" style="display:none; align-items:center; justify-content:center; padding:16px;">
+    <div class="auth-box" style="max-width:480px; width:100%; border-radius:18px; padding:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3 style="margin:0; font-size:1.05rem;"><span>💬 Enviar WhatsApp a Prospecto</span></h3>
+        <button type="button" class="btn-back" style="padding:4px 8px;" onclick="closeLeadComposer()">✕</button>
+      </div>
+      <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:10px;">
+        Destinatario: <b id="lead-comp-name" style="color:#fff;"></b> (<span id="lead-comp-phone" style="color:var(--cyan); font-family:var(--font-mono);"></span>)
+      </div>
+
+      <div style="margin-bottom:8px;">
+        <label class="field-label">Plantillas rápidas:</label>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="quick-chip-btn" onclick="applyLeadTemplate('bienvenida')">👋 Bienvenida</button>
+          <button type="button" class="quick-chip-btn" onclick="applyLeadTemplate('cita')">📅 Agendar Cal.com</button>
+          <button type="button" class="quick-chip-btn" onclick="applyLeadTemplate('cotizacion')">📄 Cotización</button>
+        </div>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label class="field-label">Mensaje:</label>
+        <textarea id="lead-comp-text" class="textarea-box" style="height:110px;" placeholder="Escribe el mensaje que recibirá el cliente en WhatsApp..."></textarea>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="filter-btn" onclick="closeLeadComposer()">Cancelar</button>
+        <button type="button" id="lead-comp-send-btn" class="btn-gradient" onclick="sendLeadDirectWhatsApp()">
+          🚀 Enviar Mensaje
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- Authentication Modal -->
   <div class="auth-overlay" id="auth-overlay">
@@ -1109,23 +1583,46 @@
             AuraFlow Bot
             <span class="pill-conn" id="wa-conn-badge">Conectando...</span>
           </h1>
-          <p style="font-size:0.7rem; color:var(--text-dim);" id="owner-activity-label">Monitoreando WhatsApp</p>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <p style="font-size:0.7rem; color:var(--text-dim);" id="owner-activity-label">Monitoreando WhatsApp</p>
+            <select id="theme-selector" class="lead-status-select" style="font-size:0.64rem; padding:1px 5px;" onchange="applyVisualTheme(this.value)">
+              <option value="ianalitics" selected>🏛️ IAnalitics Clean SaaS</option>
+              <option value="glass">🍏 Glass Dark</option>
+              <option value="cyberpunk">⚡ Neon</option>
+              <option value="oled">🖤 OLED Black</option>
+            </select>
+            <button type="button" id="sound-toggle-btn" class="quick-chip-btn" style="font-size:0.64rem; padding:1px 6px; border-color:var(--wa-green); color:var(--wa-green);" onclick="toggleSoundNotification()" title="Activar/Silenciar sonido de mensajes">
+              🔔 Sonido
+            </button>
+          </div>
         </div>
       </div>
 
-      <!-- Segmented Navigation for iPhone / Desktop -->
+      <!-- Segmented Navigation for iPhone / Desktop (6 Tabs Maximized) -->
       <nav class="nav-segmented">
         <button class="nav-tab active" id="tab-btn-chats" onclick="switchTab('chats')">
-          💬 Chats
+          <span class="tab-icon">💬</span>
+          <span class="tab-label">Chats</span>
         </button>
         <button class="nav-tab" id="tab-btn-assistant" onclick="switchTab('assistant')">
-          🤖 Asistente
+          <span class="tab-icon">🤖</span>
+          <span class="tab-label">Asistente</span>
+        </button>
+        <button class="nav-tab" id="tab-btn-leads" onclick="switchTab('leads')">
+          <span class="tab-icon">🎯</span>
+          <span class="tab-label">Leads <b id="leads-count-pill" class="tab-pill">0</b></span>
+        </button>
+        <button class="nav-tab" id="tab-btn-agents" onclick="switchTab('agents')">
+          <span class="tab-icon">🛡️</span>
+          <span class="tab-label">Agentes</span>
         </button>
         <button class="nav-tab" id="tab-btn-commands" onclick="switchTab('commands')">
-          ⚡ Comandos
+          <span class="tab-icon">⚡</span>
+          <span class="tab-label">Comandos</span>
         </button>
         <button class="nav-tab" id="tab-btn-stats" onclick="switchTab('stats')">
-          📊 Métricas
+          <span class="tab-icon">📊</span>
+          <span class="tab-label">Métricas</span>
         </button>
       </nav>
     </header>
@@ -1169,7 +1666,10 @@
                 <button class="btn-back" onclick="backToChatList()">← Volver</button>
                 <div class="avatar-box" id="thread-avatar" style="width:34px; height:34px; font-size:0.75rem;">WA</div>
                 <div class="thread-title-wrap">
-                  <h3 id="active-chat-name">Contacto</h3>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <h3 id="active-chat-name">Contacto</h3>
+                    <span id="chat-mode-pill" class="badge-mode-pill ai">🤖 Responde la IA</span>
+                  </div>
                   <p id="active-chat-jid"></p>
                 </div>
               </div>
@@ -1186,7 +1686,22 @@
                 <button class="btn-header-action" onclick="exportActiveChat()" title="Exportar conversación a .txt">
                   📥
                 </button>
+                <button class="btn-header-action danger" onclick="resetActiveChat()" title="Reiniciar y borrar historial de este chat">
+                  🧹
+                </button>
               </div>
+            </div>
+
+            <div class="thread-quick-actions" id="thread-quick-actions" style="display:none;">
+              <button type="button" class="quick-chip-btn" onclick="quickSendSinpeToChat()" title="Generar cobro SINPE Móvil con QR">
+                💳 Cobro SINPE
+              </button>
+              <button type="button" class="quick-chip-btn" onclick="quickSendCalcomToChat()" title="Enviar enlace de cita Cal.com">
+                📅 Cita Cal.com
+              </button>
+              <button type="button" class="quick-chip-btn" style="border-color:var(--cyan); color:var(--cyan);" onclick="quickSaveActiveChatAsLead()" title="Guardar este contacto como Lead en CRM">
+                🎯 Guardar Lead
+              </button>
             </div>
 
             <div class="thread-body" id="messages-box">
@@ -1222,6 +1737,73 @@
            ==================================================================== -->
       <section class="tab-view" id="view-assistant">
         <div class="studio-wrap">
+          <!-- 🧪 PROBADOR DE IA EN VIVO (SANDBOX) -->
+          <div class="card ai-sandbox-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <h3 style="margin:0;">
+                <span>🧪 Probador de IA en Tiempo Real (Sandbox)</span>
+              </h3>
+              <span style="font-size:0.72rem; color:var(--cyan); font-weight:700;">AuraAgent Framework</span>
+            </div>
+            <p style="font-size:0.77rem; color:var(--text-muted); margin-bottom:10px;">
+              Prueba consultas en vivo contra los 6 agentes autónomos del VPS sin consumir saldo de WhatsApp:
+            </p>
+
+            <div class="quick-chips-row">
+              <button type="button" class="quick-chip-btn" onclick="quickAiTest('Audita la seguridad del VPS, puertos y accesos SSH', 'agente-sentinel-sec')">🛡️ Auditar VPS Sentinel</button>
+              <button type="button" class="quick-chip-btn" onclick="quickAiTest('¿Cómo emito una factura electrónica de servicios profesionales con IVA 13% en Costa Rica?', 'agente-fiscal-cr')">🧾 Factura Electrónica CR</button>
+              <button type="button" class="quick-chip-btn" onclick="quickAiTest('Dame el diagnóstico de atenuación óptica para una ONT Huawei', 'gpon-54')">🌐 Diagnóstico GPON</button>
+              <button type="button" class="quick-chip-btn" onclick="quickAiTest('Quiero agendar una cita o reunión de negocios', 'aura-director')">📅 Agendar Cita Cal.com</button>
+              <button type="button" class="quick-chip-btn" onclick="quickAiTest('Verifica el estado de los contenedores Docker en Dockge', 'agente-devops-media')">🚀 Docker & DevOps</button>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1fr auto; gap:8px; margin-bottom:8px;">
+              <select id="ai-sandbox-agent" class="lead-status-select" style="font-size:0.8rem; padding:8px 10px;">
+                <option value="aura-director">👔 Aura Director (Enrutador Inteligente Principal)</option>
+                <option value="agente-sentinel-sec">🛡️ Aura Sentinel (Ciberseguridad VPS & SSH)</option>
+                <option value="agente-fiscal-cr">🧾 Agente Fiscal CR (Facturación & Hacienda)</option>
+                <option value="gpon-54">🌐 GPON 54 (Redes, Fibra & Telecomunicaciones)</option>
+                <option value="agente-devops-media">🚀 Agente DevOps (Docker, Media Hub & CDN)</option>
+                <option value="aura-architect">🏗️ Aura Architect (Arquitectura & Cloud)</option>
+              </select>
+              <button type="button" id="ai-sandbox-btn" class="btn-gradient" style="white-space:nowrap; padding:8px 16px;" onclick="runAiSandbox()">
+                🚀 Probar IA
+              </button>
+            </div>
+
+            <div>
+              <textarea id="ai-sandbox-input" class="textarea-box" style="height:75px;" placeholder="Escribe aquí tu consulta de prueba..."></textarea>
+            </div>
+
+            <div id="ai-sandbox-response" class="ai-sandbox-response">
+              <div id="ai-sandbox-meta" style="font-size:0.7rem; color:var(--cyan); margin-bottom:6px; font-weight:700;"></div>
+              <div id="ai-sandbox-text" style="white-space:pre-wrap;"></div>
+            </div>
+          </div>
+
+          <!-- 🔗 INTEGRACIONES Y ACCESOS RÁPIDOS DIRECTOS -->
+          <div class="card" style="background: rgba(28,28,32,0.65);">
+            <h3><span>⚡ Canales y Herramientas Conectadas</span></h3>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:8px;">
+              <a href="https://cal.com/santidelgados" target="_blank" class="link-card" style="text-decoration:none;">
+                <span>📅 Cal.com Citas</span>
+                <span style="font-size:0.75rem; color:var(--cyan);">cal.com/santidelgados ↗</span>
+              </a>
+              <a href="https://openclaw.auraflowtech.lat" target="_blank" class="link-card" style="text-decoration:none;">
+                <span>🦅 OpenClaw Studio</span>
+                <span style="font-size:0.75rem; color:var(--cyan);">openclaw.lat ↗</span>
+              </a>
+              <a href="https://factura.auraflowtech.lat" target="_blank" class="link-card" style="text-decoration:none;">
+                <span>🧾 Facturador v4.4</span>
+                <span style="font-size:0.75rem; color:var(--cyan);">factura.lat ↗</span>
+              </a>
+              <a href="https://ntfy.auraflowtech.lat/auraflow-ops" target="_blank" class="link-card" style="text-decoration:none;">
+                <span>🔔 Ntfy Alertas Push</span>
+                <span style="font-size:0.75rem; color:var(--cyan);">ntfy.lat ↗</span>
+              </a>
+            </div>
+          </div>
+
 
           <div class="card">
             <h3>
@@ -1290,6 +1872,11 @@
               <span>💬 Contestar TODOS los mensajes continuamente con IA (no solo el primero)</span>
             </label>
 
+            <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; font-weight:700; cursor:pointer; color:#38bdf8; margin-top:2px; margin-bottom:6px;">
+              <input type="checkbox" id="cfg-voice-reply" checked style="width:16px; height:16px;" />
+              <span>🎙️ Responder audios con notas de voz habladas (TTS) en WhatsApp</span>
+            </label>
+
             <button type="button" class="btn-gradient" onclick="saveAssistantSettings()">
               💾 Guardar Personalidad y Activar
             </button>
@@ -1309,6 +1896,10 @@
               <input type="checkbox" id="cfg-private-only" checked style="width:16px; height:16px;" />
               <span>Responder solo en chats privados (ignorar grupos)</span>
             </label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:0.8rem; cursor:pointer; margin-top:4px;">
+              <input type="checkbox" id="cfg-reply-new-chats" checked style="width:16px; height:16px;" />
+              <span>✨ Responder automáticamente si es un chat nuevo</span>
+            </label>
             <hr style="border:none; border-top:1px solid var(--border); margin:12px 0;" />
             <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; font-weight:700; cursor:pointer; margin-bottom:8px;">
               <input type="checkbox" id="cfg-dnd-enabled" style="width:16px; height:16px;" />
@@ -1322,14 +1913,17 @@
               <label class="field-label">Mensaje en horario No Molestar:</label>
               <textarea id="cfg-dnd-msg" class="textarea-box" style="min-height:60px;" placeholder="🌙 En este momento estoy en horario de descanso..."></textarea>
             </div>
-            <div style="display:flex; gap:8px; margin-top:6px;">
-              <button type="button" class="btn-gradient" onclick="saveAssistantSettings()">
-                💾 Guardar Configuración
-              </button>
-              <button type="button" class="filter-btn" style="padding:10px 14px;" onclick="resetAllCooldowns()" title="Permite volver a avisar">
-                🔄 Reiniciar
-              </button>
-            </div>
+              <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
+                <button type="button" class="btn-gradient" onclick="saveAssistantSettings()">
+                  💾 Guardar Configuración
+                </button>
+                <button type="button" class="filter-btn" style="padding:10px 14px;" onclick="resetAllCooldowns()" title="Permite volver a avisar">
+                  🔄 Reiniciar Avisos
+                </button>
+                <button type="button" class="btn-header-action danger" style="padding:10px 14px; background:#7f1d1d; color:#fecaca;" onclick="resetAllChats()" title="Borrar historial y desbloquear todos los chats">
+                  🧹 Reiniciar Todos los Chats
+                </button>
+              </div>
           </div>
 
           <div class="card">
@@ -1496,6 +2090,22 @@
           </div>
 
           <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <h3 style="margin:0;"><span>🌐 Salud del Ecosistema AuraFlow (12 Microservicios)</span></h3>
+              <button type="button" class="quick-chip-btn" onclick="loadEcosystemHealth()" style="font-size:0.68rem; padding:3px 8px; border-color:var(--cyan); color:var(--cyan);">
+                🔄 Actualizar
+              </button>
+            </div>
+            <div style="margin-bottom:10px; display:flex; align-items:center; gap:8px;">
+              <span id="ecosystem-badge" class="badge badge-green">🟢 100% Operativo</span>
+              <span id="ecosystem-score-text" style="font-size:0.75rem; color:var(--text-muted);">Auditando 12/12 portales...</span>
+            </div>
+            <div id="ecosystem-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:8px; font-size:0.75rem;">
+              <div style="color:var(--text-muted);">Cargando telemetría de microservicios...</div>
+            </div>
+          </div>
+
+          <div class="card">
             <h3><span>🖥️ Telemetría Real del VPS &amp; Bot</span></h3>
             <div id="sys-telemetry-box" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:0.84rem;">
               <div>• <b>WhatsApp:</b> <span id="sys-wa-user">—</span></div>
@@ -1534,6 +2144,108 @@
         </div>
       </section>
 
+
+      <!-- ====================================================================
+           TAB 5: LEADS CRM (Pipeline WhatsApp)
+           ==================================================================== -->
+      <section class="tab-view" id="view-leads">
+        <div class="studio-wrap">
+
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <h3 style="margin:0;"><span>🎯 Pipeline de Prospectos (CRM WhatsApp)</span></h3>
+                <p style="font-size:0.76rem; color:var(--text-muted); margin:2px 0 0 0;">
+                  Clientes potenciales capturados automáticamente por el bot de WhatsApp en <code style="color:var(--cyan);">aura_flow.db</code>
+                </p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="quick-chip-btn" style="border-color:var(--wa-green); color:var(--wa-green); padding:6px 12px; font-size:0.75rem;" onclick="exportLeadsCSV()">
+                  📥 Exportar Excel (CSV)
+                </button>
+                <button type="button" class="btn-gradient" style="padding:6px 12px; font-size:0.75rem;" onclick="fetchLeads()">
+                  🔄 Actualizar
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI Summary -->
+          <div class="lead-kpi-grid">
+            <div class="lead-kpi-card">
+              <span class="lead-kpi-val" id="lead-kpi-total">0</span>
+              <span class="lead-kpi-lbl">Total Leads</span>
+            </div>
+            <div class="lead-kpi-card">
+              <span class="lead-kpi-val" id="lead-kpi-nuevos" style="color:#fbbf24;">0</span>
+              <span class="lead-kpi-lbl">Nuevos</span>
+            </div>
+            <div class="lead-kpi-card">
+              <span class="lead-kpi-val" id="lead-kpi-contactados" style="color:#38bdf8;">0</span>
+              <span class="lead-kpi-lbl">Contactados</span>
+            </div>
+            <div class="lead-kpi-card">
+              <span class="lead-kpi-val" id="lead-kpi-ganados" style="color:#34d399;">0</span>
+              <span class="lead-kpi-lbl">Ganados</span>
+            </div>
+          </div>
+
+          <!-- Filters & Search -->
+          <div class="card" style="padding:12px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <input type="text" id="lead-search-input" class="composer-field" style="flex:1; min-width:200px;" placeholder="🔍 Buscar por nombre, teléfono, plan o sector..." oninput="filterAndRenderLeads()" />
+            </div>
+            <div class="filter-row" style="margin:0;">
+              <button class="filter-btn active" id="lead-flt-all" onclick="setLeadFilter('all')">Todos</button>
+              <button class="filter-btn" id="lead-flt-nuevo" onclick="setLeadFilter('Nuevo')">Nuevos</button>
+              <button class="filter-btn" id="lead-flt-contactado" onclick="setLeadFilter('Contactado')">Contactados</button>
+              <button class="filter-btn" id="lead-flt-ganado" onclick="setLeadFilter('Ganado')">Ganados</button>
+              <button class="filter-btn" id="lead-flt-descartado" onclick="setLeadFilter('Descartado')">Descartados</button>
+            </div>
+          </div>
+
+          <!-- Leads List Container -->
+          <div id="leads-cards-container">
+            <div class="empty-state">
+              <div class="ico">📡</div>
+              <p style="font-size:0.8rem;">Cargando leads del CRM...</p>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 6: AGENTES AUTÓNOMOS (AuraAgent Framework)
+           ==================================================================== -->
+      <section class="tab-view" id="view-agents">
+        <div class="studio-wrap">
+
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <h3 style="margin:0;"><span>🛡️ Enjambre de Agentes IA Autónomos</span></h3>
+                <p style="font-size:0.76rem; color:var(--text-muted); margin:2px 0 0 0;">
+                  6 Agentes especializados corriendo en el VPS (<code style="color:var(--cyan);">aura_agents.db</code>) conectados a WhatsApp y OpenClaw
+                </p>
+              </div>
+              <a href="https://openclaw.auraflowtech.lat" target="_blank" class="btn-gradient" style="text-decoration:none; padding:6px 12px; font-size:0.75rem;">
+                🦅 Abrir OpenClaw ↗
+              </a>
+            </div>
+          </div>
+
+          <!-- Agents Grid -->
+          <div class="agents-grid" id="agents-grid-container">
+            <div class="empty-state">
+              <div class="ico">📡</div>
+              <p style="font-size:0.8rem;">Cargando agentes autónomos...</p>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
     </main>
   </div>
 
@@ -1559,6 +2271,53 @@
       const view = document.getElementById("view-" + tabName);
       if (btn) btn.classList.add("active");
       if (view) view.classList.add("active");
+      if (tabName === "stats") {
+        loadEcosystemHealth();
+      }
+    }
+
+    async function loadEcosystemHealth() {
+      const grid = document.getElementById("ecosystem-grid");
+      const badge = document.getElementById("ecosystem-badge");
+      const text = document.getElementById("ecosystem-score-text");
+      if (!grid) return;
+      try {
+        const res = await fetch("/api/ecosystem/health");
+        const data = await res.json();
+        if (!data.ok || !Array.isArray(data.services)) return;
+        
+        if (badge) {
+          if (data.healthScore === 100) {
+            badge.className = "badge badge-green";
+            badge.textContent = `🟢 ${data.healthScore}% Operativo`;
+          } else {
+            badge.className = "badge badge-amber";
+            badge.textContent = `⚠️ ${data.healthScore}% Operativo`;
+          }
+        }
+        if (text) {
+          text.textContent = `${data.onlineServices}/${data.totalServices} portales activos • Última auditoría: ${new Date(data.timestamp).toLocaleTimeString()}`;
+        }
+
+        grid.innerHTML = data.services.map(s => {
+          const isUp = s.status === "UP";
+          const color = isUp ? "#10b981" : "#ef4444";
+          const icon = isUp ? "🟢" : "🔴";
+          return `
+            <a href="https://${s.domain}" target="_blank" style="text-decoration:none; color:inherit; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:8px; padding:7px 10px; display:flex; justify-content:space-between; align-items:center; transition:border-color 0.2s;" onmouseover="this.style.borderColor='var(--cyan)'" onmouseout="this.style.borderColor='rgba(255,255,255,0.07)'">
+              <div>
+                <div style="font-weight:700; color:#f8fafc;">${s.name}</div>
+                <div style="font-size:0.68rem; color:var(--text-muted);">${s.domain}</div>
+              </div>
+              <div style="text-align:right;">
+                <span style="font-size:0.75rem; color:${color}; font-weight:700;">${icon} ${s.latencyMs}ms</span>
+              </div>
+            </a>
+          `;
+        }).join("");
+      } catch (e) {
+        if (grid) grid.innerHTML = `<div style="color:var(--danger);">Error consultando telemetría del ecosistema: ${e.message}</div>`;
+      }
     }
 
     function quickRunCmd(cmdText) {
@@ -1781,6 +2540,8 @@
     function backToChatList() {
       document.getElementById("master-detail-wrap").classList.remove("mobile-in-chat");
       document.body.classList.remove("in-chat-mobile");
+      const qa = document.getElementById("thread-quick-actions");
+      if (qa) qa.style.display = "none";
     }
 
     let _pendingAsSticker = false;
@@ -1983,7 +2744,7 @@
       input.focus();
     }
 
-    ["cfg-away-msg", "cfg-inactivity", "cfg-private-only", "cfg-personality-prompt", "cfg-reply-all"].forEach((id) => {
+    ["cfg-away-msg", "cfg-inactivity", "cfg-private-only", "cfg-personality-prompt", "cfg-reply-all", "cfg-voice-reply"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.addEventListener("input", () => { configDirty = true; });
     });
@@ -2001,6 +2762,13 @@
         if (!res.ok) return;
         document.getElementById("auth-overlay").style.display = "none";
         const data = await res.json();
+        const prevSeenCount = lastSeenMessageCount;
+        const currentSeenCount = data.stats?.totalMessagesSeen || 0;
+        if (prevSeenCount > 0 && currentSeenCount > prevSeenCount) {
+          playNotificationChime();
+        }
+        lastSeenMessageCount = currentSeenCount;
+
         dashboardData = data;
         updateTopBar();
         updateAssistantForm();
@@ -2150,6 +2918,9 @@
       if (a.replyAllMessages !== undefined) {
         document.getElementById("cfg-reply-all").checked = Boolean(a.replyAllMessages);
       }
+      if (a.replyVoiceNotesWithVoice !== undefined) {
+        document.getElementById("cfg-voice-reply").checked = Boolean(a.replyVoiceNotesWithVoice);
+      }
       if (a.awayMessage !== undefined) {
         document.getElementById("cfg-away-msg").value = a.awayMessage;
       }
@@ -2158,6 +2929,9 @@
       }
       if (a.onlyPrivateChats !== undefined) {
         document.getElementById("cfg-private-only").checked = Boolean(a.onlyPrivateChats);
+      }
+      if (a.replyNewChats !== undefined) {
+        document.getElementById("cfg-reply-new-chats").checked = Boolean(a.replyNewChats);
       }
       if (a.dndEnabled !== undefined) document.getElementById("cfg-dnd-enabled").checked = Boolean(a.dndEnabled);
       if (a.dndStart) document.getElementById("cfg-dnd-start").value = a.dndStart;
@@ -2208,10 +2982,17 @@
             ? `<img src="${escapeHtml(c.avatarUrl)}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.replaceWith(document.createTextNode('${escapeHtml(c.isGroup ? "👥" : initials)}'))" />`
             : (c.isGroup ? "👥" : escapeHtml(initials));
           const checksHtml = c.lastFromMe ? '<span style="color:#0a84ff;font-weight:700;margin-right:3px;">✓✓</span>' : '';
+          const isAiLast = Boolean(c.awayNotified || c.lastFromBot);
+          const roleBadge = c.lastFromMe
+            ? (isAiLast
+                ? '<span class="badge-role-pill badge-ia">IA</span>'
+                : '<span class="badge-role-pill badge-tu">TÚ</span>')
+            : '';
+          const humanModeBadge = c.muteAssistant
+            ? '<span class="badge-role-pill badge-humano">Humano</span>'
+            : '';
           const statusIcons = [
-            c.muteAssistant ? '🔕' : '',
-            c.blocked ? '🚫' : '',
-            c.awayNotified ? '🤖' : ''
+            c.blocked ? '🚫' : ''
           ].filter(Boolean).join(' ');
           return `
             <div class="chat-card ${isSelected ? "active" : ""}" onclick="selectChat('${escapeHtml(c.jid)}')">
@@ -2220,8 +3001,12 @@
               </div>
               <div class="chat-details">
                 <div class="chat-title-row">
-                  <span class="contact-title">${escapeHtml(c.name || c.phone)}</span>
-                  <span class="timestamp" style="color:${c.messageCount > 0 ? '#0a84ff' : '#8e8e93'};">${formatTime(c.lastMessageAt)}</span>
+                  <div style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden;">
+                    <span class="contact-title" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(c.name || c.phone)}</span>
+                    ${roleBadge}
+                    ${humanModeBadge}
+                  </div>
+                  <span class="timestamp">${formatTime(c.lastMessageAt)}</span>
                 </div>
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                   <div class="snippet-text" style="flex:1;">${checksHtml}${escapeHtml(c.lastMessagePreview || "Sin mensajes")}</div>
@@ -2247,6 +3032,8 @@
 
     function renderActiveChat(chat) {
       document.getElementById("thread-header").style.display = "flex";
+      const qa = document.getElementById("thread-quick-actions");
+      if (qa) qa.style.display = "flex";
       document.getElementById("chips-carousel").style.display = "flex";
       document.getElementById("composer-form").style.display = "flex";
       document.getElementById("active-chat-name").textContent = chat.name || chat.phone || chat.jid;
@@ -2261,12 +3048,23 @@
       }
 
       const muteBtn = document.getElementById("btn-toggle-mute");
+      const modePill = document.getElementById("chat-mode-pill");
       if (chat.muteAssistant) {
-        muteBtn.textContent = "🔕 Mudo";
-        muteBtn.style.color = "#f43f5e";
+        muteBtn.textContent = "🤖 Agente IA";
+        muteBtn.className = "btn-header-action human-mode-active";
+        muteBtn.title = "Devolver la conversación al Asistente IA";
+        if (modePill) {
+          modePill.textContent = "👤 Atiende un humano";
+          modePill.className = "badge-mode-pill human";
+        }
       } else {
-        muteBtn.textContent = "🔔 Activo";
-        muteBtn.style.color = "";
+        muteBtn.textContent = "👤 Modo Humano";
+        muteBtn.className = "btn-header-action";
+        muteBtn.title = "Tomar la conversación como asesor humano";
+        if (modePill) {
+          modePill.textContent = "🤖 Responde la IA";
+          modePill.className = "badge-mode-pill ai";
+        }
       }
 
       const blockBtn = document.getElementById("btn-toggle-block");
@@ -2483,8 +3281,10 @@
       const awayMessage = document.getElementById("cfg-away-msg").value.trim();
       const inactivityMinutes = parseFloat(document.getElementById("cfg-inactivity").value) || 3;
       const onlyPrivateChats = document.getElementById("cfg-private-only").checked;
+      const replyNewChats = document.getElementById("cfg-reply-new-chats").checked;
       const personalityPrompt = document.getElementById("cfg-personality-prompt").value.trim();
       const replyAllMessages = document.getElementById("cfg-reply-all").checked;
+      const replyVoiceNotesWithVoice = document.getElementById("cfg-voice-reply")?.checked !== false;
       const dndEnabled = document.getElementById("cfg-dnd-enabled").checked;
       const dndStart = document.getElementById("cfg-dnd-start").value;
       const dndEnd = document.getElementById("cfg-dnd-end").value;
@@ -2497,6 +3297,8 @@
           personalityPreset: selectedPersonalityPreset,
           personalityPrompt,
           replyAllMessages,
+          replyVoiceNotesWithVoice,
+          replyNewChats,
           awayMessage,
           inactivityMinutes,
           onlyPrivateChats,
@@ -2521,6 +3323,44 @@
       });
       showToast("Avisos reiniciados");
       await fetchDashboard();
+    }
+
+    async function resetAllChats() {
+      if (!confirm("¿Estás seguro de que deseas reiniciar TODOS los chats?\n\n• Se borrarán los historiales de mensajes en el panel.\n• Se desbloquearán todos los contactos.\n• Se limpiará la memoria conversacional de la IA.")) return;
+      try {
+        const res = await fetch("/api/chats/reset-all", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+        });
+        if (res.ok) {
+          showToast("🧹 Todos los chats reiniciados");
+          await fetchDashboard();
+        } else {
+          showToast("⚠️ Error al reiniciar los chats");
+        }
+      } catch (e) {
+        showToast("⚠️ Error de conexión: " + e.message);
+      }
+    }
+
+    async function resetActiveChat() {
+      if (!selectedChatJid) return;
+      if (!confirm("¿Deseas reiniciar este chat y borrar su historial guardado?")) return;
+      try {
+        const res = await fetch("/api/chat/reset", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ jid: selectedChatJid })
+        });
+        if (res.ok) {
+          showToast("🧹 Chat reiniciado");
+          await fetchDashboard();
+        } else {
+          showToast("⚠️ Error al reiniciar el chat");
+        }
+      } catch (e) {
+        showToast("⚠️ Error de conexión: " + e.message);
+      }
     }
 
     async function toggleChatMute() {
@@ -2643,8 +3483,593 @@
       }
     }
 
+
+    /* --- LEADS CRM & AGENTS CLIENT LOGIC --- */
+    let cachedLeads = [];
+    let cachedAgents = [];
+    let currentLeadFilter = "all";
+
+    async function fetchLeads() {
+      try {
+        const res = await fetch("/api/leads", { headers: authHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.ok && Array.isArray(data.leads)) {
+          cachedLeads = data.leads;
+          const pill = document.getElementById("leads-count-pill");
+          if (pill) pill.textContent = cachedLeads.length;
+          filterAndRenderLeads();
+        }
+      } catch (e) {
+        console.error("Error fetching leads:", e);
+      }
+    }
+
+    function exportLeadsCSV() {
+      if (!cachedLeads || cachedLeads.length === 0) {
+        showToast("No hay leads para exportar");
+        return;
+      }
+      const headers = ["ID", "Nombre", "Teléfono", "Correo", "Empresa", "Sector", "Plan de Interés", "Estado", "Fecha"];
+      const rows = cachedLeads.map(l => [
+        l.id || "",
+        `"${(l.name || "").replace(/"/g, '""')}"`,
+        `"${(l.phone || "").replace(/"/g, '""')}"`,
+        `"${(l.email || "").replace(/"/g, '""')}"`,
+        `"${(l.company || "").replace(/"/g, '""')}"`,
+        `"${(l.sector || "").replace(/"/g, '""')}"`,
+        `"${(l.plan_interest || "").replace(/"/g, '""')}"`,
+        `"${(l.status || "").replace(/"/g, '""')}"`,
+        `"${(l.created_at || "").replace(/"/g, '""')}"`
+      ]);
+      const csvContent = String.fromCharCode(0xFEFF) + [headers.join(","), ...rows.map(e => e.join(","))].join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Leads_AuraFlow_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("📥 Base de datos exportada a CSV / Excel");
+    }
+
+    function setLeadFilter(status) {
+      currentLeadFilter = status;
+      ["all", "nuevo", "contactado", "ganado", "descartado"].forEach(k => {
+        const btn = document.getElementById("lead-flt-" + k);
+        if (btn) btn.classList.remove("active");
+      });
+      const activeBtn = document.getElementById("lead-flt-" + status.toLowerCase());
+      if (activeBtn) activeBtn.classList.add("active");
+      filterAndRenderLeads();
+    }
+
+    function filterAndRenderLeads() {
+      const search = (document.getElementById("lead-search-input")?.value || "").toLowerCase().trim();
+      const container = document.getElementById("leads-cards-container");
+      if (!container) return;
+
+      // Calculate KPIs
+      let nuevos = 0, contactados = 0, ganados = 0;
+      cachedLeads.forEach(l => {
+        const s = (l.status || "").toLowerCase();
+        if (s === "nuevo") nuevos++;
+        else if (s === "contactado") contactados++;
+        else if (s === "ganado") ganados++;
+      });
+      const elTot = document.getElementById("lead-kpi-total");
+      const elNue = document.getElementById("lead-kpi-nuevos");
+      const elCon = document.getElementById("lead-kpi-contactados");
+      const elGan = document.getElementById("lead-kpi-ganados");
+      if (elTot) elTot.textContent = cachedLeads.length;
+      if (elNue) elNue.textContent = nuevos;
+      if (elCon) elCon.textContent = contactados;
+      if (elGan) elGan.textContent = ganados;
+
+      const filtered = cachedLeads.filter(lead => {
+        if (currentLeadFilter !== "all" && (lead.status || "").toLowerCase() !== currentLeadFilter.toLowerCase()) {
+          return false;
+        }
+        if (search) {
+          const matchStr = `${lead.name || ""} ${lead.phone || ""} ${lead.email || ""} ${lead.company || ""} ${lead.plan_interest || ""} ${lead.sector || ""}`.toLowerCase();
+          return matchStr.includes(search);
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="empty-state"><div class="ico">🔍</div><p style="font-size:0.8rem;">No se encontraron prospectos con este filtro.</p></div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(lead => {
+        const rawPhone = String(lead.phone || "").replace(/[^0-9]/g, "");
+        const waLink = rawPhone ? `https://wa.me/${rawPhone}?text=${encodeURIComponent('Hola ' + (lead.name || '') + ', te saludamos de AuraFlow Tech...')}` : "#";
+        const dateStr = lead.created_at ? new Date(lead.created_at).toLocaleDateString('es-CR', { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : "Reciente";
+        
+        return `
+          <div class="lead-card">
+            <div class="lead-card-header">
+              <div>
+                <div class="lead-name">${lead.name || 'Prospecto sin nombre'}</div>
+                <div class="lead-company">${lead.company || lead.sector || 'Empresa / Negocio general'} ${lead.email ? '• ' + lead.email : ''}</div>
+              </div>
+              <span class="lead-plan-badge">${lead.plan_interest || 'Plan Comercial'}</span>
+            </div>
+            
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:4px;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                ${rawPhone ? `
+                  <a href="${waLink}" target="_blank" class="lead-phone-btn">💬 +${rawPhone} ↗</a>
+                  <button type="button" class="quick-chip-btn" style="border-color:var(--cyan); color:var(--cyan); padding:3px 8px; font-size:0.7rem;" onclick="openLeadComposer('${rawPhone}', '${escapeHtml(lead.name || '')}', '${escapeHtml(lead.plan_interest || '')}')">
+                    ⚡ Contactar WhatsApp
+                  </button>
+                ` : '<span style="font-size:0.75rem; color:var(--text-muted);">Sin teléfono</span>'}
+                <span style="font-size:0.7rem; color:var(--text-dim);">${dateStr}</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-size:0.7rem; color:var(--text-muted);">Estado:</span>
+                <select class="lead-status-select" onchange="updateLeadStatus(${lead.id}, this.value)">
+                  <option value="Nuevo" ${lead.status === 'Nuevo' ? 'selected' : ''}>Nuevo</option>
+                  <option value="Contactado" ${lead.status === 'Contactado' ? 'selected' : ''}>Contactado</option>
+                  <option value="Ganado" ${lead.status === 'Ganado' ? 'selected' : ''}>Ganado 🏆</option>
+                  <option value="Descartado" ${lead.status === 'Descartado' ? 'selected' : ''}>Descartado</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function updateLeadStatus(id, newStatus) {
+      try {
+        const res = await fetch("/api/leads/update-status", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ id, status: newStatus })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          showToast(`🎯 Lead #${id} actualizado a ${newStatus}`);
+          const target = cachedLeads.find(l => l.id === id);
+          if (target) target.status = newStatus;
+          filterAndRenderLeads();
+        } else {
+          showToast("Error al actualizar lead");
+        }
+      } catch (e) {
+        showToast("Error de conexión al guardar");
+      }
+    }
+
+    let activeLeadComposerPhone = "";
+    let activeLeadComposerName = "";
+    let activeLeadComposerPlan = "";
+
+    function openLeadComposer(phone, name, plan) {
+      activeLeadComposerPhone = phone;
+      activeLeadComposerName = name;
+      activeLeadComposerPlan = plan;
+      const modal = document.getElementById("lead-composer-modal");
+      document.getElementById("lead-comp-name").textContent = name || "Prospecto";
+      document.getElementById("lead-comp-phone").textContent = "+" + phone;
+      applyLeadTemplate("bienvenida");
+      modal.style.display = "flex";
+    }
+
+    function closeLeadComposer() {
+      const modal = document.getElementById("lead-composer-modal");
+      if (modal) modal.style.display = "none";
+    }
+
+    function applyLeadTemplate(type) {
+      const txt = document.getElementById("lead-comp-text");
+      const name = activeLeadComposerName || "estimado/a";
+      const plan = activeLeadComposerPlan || "servicios corporativos de automatización";
+
+      if (type === "bienvenida") {
+        txt.value = `Hola ${name}, te saludamos cordialmente de AuraFlow Tech Costa Rica 🇨🇷.\n\nRecibimos tu contacto respecto a tu interés en ${plan}. ¿En qué podemos apoyarte el día de hoy?`;
+      } else if (type === "cita") {
+        txt.value = `Hola ${name}, para coordinar una reunión de asesoría personalizada con el Ing. Santiago Delgado, puedes seleccionar el horario que mejor te convenga en nuestra agenda oficial:\n\n📅 https://cal.com/santidelgados\n\nQuedamos a tu completa disposición.`;
+      } else if (type === "cotizacion") {
+        txt.value = `Estimado/a ${name}, con gusto podemos prepararte una propuesta y cotización formal adaptada a las necesidades de tu empresa en ${plan}.\n\n¿Tienes alguna fecha límite o requerimiento específico que debamos contemplar?`;
+      }
+    }
+
+    async function sendLeadDirectWhatsApp() {
+      const text = (document.getElementById("lead-comp-text")?.value || "").trim();
+      const btn = document.getElementById("lead-comp-send-btn");
+      if (!text || !activeLeadComposerPhone) {
+        showToast("Escribe un mensaje para enviar");
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "⏳ Enviando...";
+
+      try {
+        const jid = `${activeLeadComposerPhone}@s.whatsapp.net`;
+        const res = await fetch("/api/chat/send", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ jid, text, isAssistant: false })
+        });
+        const d = await res.json();
+        if (res.ok && d.ok) {
+          showToast(`✅ WhatsApp enviado a ${activeLeadComposerName || activeLeadComposerPhone}`);
+          closeLeadComposer();
+          fetchDashboard();
+        } else {
+          showToast(d.error || "Error al enviar mensaje");
+        }
+      } catch (e) {
+        showToast("Error de conexión al enviar");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🚀 Enviar Mensaje";
+      }
+    }
+
+    async function fetchAgents() {
+      try {
+        const res = await fetch("/api/agents");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.ok && Array.isArray(data.agents)) {
+          cachedAgents = data.agents;
+          renderAgentsGrid();
+        }
+      } catch (e) {
+        console.error("Error fetching agents:", e);
+      }
+    }
+
+    function renderAgentsGrid() {
+      const container = document.getElementById("agents-grid-container");
+      if (!container) return;
+
+      container.innerHTML = cachedAgents.map(ag => {
+        let tools = [];
+        try {
+          tools = typeof ag.tools_json === "string" ? JSON.parse(ag.tools_json) : (ag.tools_json || []);
+        } catch (e) {}
+
+        return `
+          <div class="agent-card">
+            <div class="agent-header">
+              <div class="agent-avatar">${ag.avatar || '🤖'}</div>
+              <div class="agent-title-info">
+                <div class="agent-name">${ag.name}</div>
+                <div class="agent-slug">${ag.slug}</div>
+              </div>
+            </div>
+
+            <div class="agent-role">${ag.role}</div>
+
+            <div>
+              <div style="font-size:0.68rem; color:var(--text-muted); margin-bottom:4px; font-weight:700;">HERRAMIENTAS ASIGNADAS:</div>
+              <div class="agent-tools-wrap">
+                ${tools.map(t => `<span class="agent-tool-chip">⚡ ${t}</span>`).join('')}
+              </div>
+            </div>
+
+            <div class="agent-footer">
+              <span class="agent-runs-badge">🔥 ${ag.runs_count || 0} ejecuciones</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="quick-chip-btn" style="border-color:#38bdf8; color:#38bdf8;" onclick="toggleAgentEditor('${ag.slug}')">
+                  ✏️ Editar
+                </button>
+                <button type="button" class="quick-chip-btn" style="border-color:var(--cyan); color:var(--cyan);" onclick="prefillAiSandbox('Diagnóstico y estado operativo', '${ag.slug}')">
+                  🧪 Sandbox
+                </button>
+              </div>
+            </div>
+
+            <div id="ag-editor-${ag.slug}" style="display:none; margin-top:8px; border-top:1px solid rgba(255,255,255,0.1); padding-top:8px;">
+              <label class="field-label" style="font-size:0.68rem;">Rol del Agente:</label>
+              <input type="text" id="ag-role-${ag.slug}" class="composer-field" value="${escapeHtml(ag.role || '')}" style="width:100%; font-size:0.75rem; margin-bottom:6px;" />
+              
+              <label class="field-label" style="font-size:0.68rem;">Instrucciones de Sistema (Prompt):</label>
+              <textarea id="ag-prompt-${ag.slug}" class="textarea-box" style="height:90px; font-size:0.75rem; margin-bottom:6px;">${escapeHtml(ag.system_prompt || '')}</textarea>
+              
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-size:0.7rem; color:var(--text-muted);">Modelo: ${ag.model_name || 'Groq / Gemini'}</span>
+                <button type="button" class="btn-gradient" style="padding:4px 10px; font-size:0.72rem;" onclick="saveAgentSettings('${ag.slug}')">
+                  💾 Guardar Agente
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function prefillAiSandbox(prompt, slug) {
+      switchTab('assistant');
+      const input = document.getElementById("ai-sandbox-input");
+      const sel = document.getElementById("ai-sandbox-agent");
+      if (input) input.value = prompt;
+      if (sel) sel.value = slug;
+      if (input) {
+        input.focus();
+        input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+
+    function quickAiTest(prompt, slug) {
+      prefillAiSandbox(prompt, slug);
+      runAiSandbox();
+    }
+
+    async function runAiSandbox() {
+      const input = document.getElementById("ai-sandbox-input");
+      const sel = document.getElementById("ai-sandbox-agent");
+      const outBox = document.getElementById("ai-sandbox-response");
+      const outMeta = document.getElementById("ai-sandbox-meta");
+      const outText = document.getElementById("ai-sandbox-text");
+      const btn = document.getElementById("ai-sandbox-btn");
+
+      const prompt = (input?.value || "").trim();
+      const slug = sel?.value || "aura-director";
+      if (!prompt) {
+        showToast("Escribe una consulta para probar");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "⏳ Analizando...";
+      outBox.style.display = "block";
+      outMeta.textContent = `Enrutando hacia @${slug}...`;
+      outText.textContent = "Ejecutando agente y herramientas en el VPS...";
+
+      const t0 = performance.now();
+      try {
+        const res = await fetch("/api/test-ai", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ prompt, agentSlug: slug })
+        });
+        const dt = Math.round(performance.now() - t0);
+        const data = await res.json();
+
+        if (data.ok) {
+          const agentName = data.agent?.name || slug;
+          const replyText = data.reply || data.response?.text || "Sin respuesta generada";
+          const tools = Array.isArray(data.traces) ? data.traces.map(t => t.tool_name).filter(Boolean) : (data.response?.tools_used || []);
+          const toolBadge = tools.length > 0 ? ` • Herramientas: ${tools.join(', ')}` : "";
+          outMeta.textContent = `✅ Respuesta de ${agentName} (${dt}ms)${toolBadge}`;
+          outText.textContent = replyText;
+        } else {
+          outMeta.textContent = `⚠️ Error (${dt}ms)`;
+          outText.textContent = data.error || "Ocurrió un error al procesar con el agente.";
+        }
+      } catch (e) {
+        outMeta.textContent = "❌ Error de conexión";
+        outText.textContent = e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🚀 Probar IA";
+      }
+    }
+
+    /* --- THEME, QUICK ACTIONS & AGENTS INLINE EDITOR --- */
+    function applyVisualTheme(theme) {
+      document.body.classList.remove("theme-cyberpunk", "theme-oled", "theme-glass", "theme-ianalitics");
+      if (theme === "cyberpunk") {
+        document.body.classList.add("theme-cyberpunk");
+      } else if (theme === "oled") {
+        document.body.classList.add("theme-oled");
+      } else if (theme === "glass") {
+        document.body.classList.add("theme-glass");
+      } else {
+        document.body.classList.add("theme-ianalitics");
+        theme = "ianalitics";
+      }
+      localStorage.setItem("wabot_theme", theme);
+      const sel = document.getElementById("theme-selector");
+      if (sel) sel.value = theme;
+    }
+
+    async function quickSendSinpeToChat() {
+      if (!selectedChatJid) return;
+      const amountStr = prompt("Ingresa el monto en colones para el cobro SINPE:", "25000");
+      if (!amountStr) return;
+      const cleanAmt = amountStr.replace(/[^0-9]/g, "");
+      if (!cleanAmt) {
+        showToast("Monto inválido");
+        return;
+      }
+      const detalle = prompt("Motivo o detalle del cobro:", "Servicios profesionales AuraFlow Tech") || "Servicios profesionales AuraFlow Tech";
+      const cmdText = `-cobro ${cleanAmt} ${detalle}`;
+
+      try {
+        const res = await fetch("/api/dashboard/command", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ message: cmdText })
+        });
+        const data = await res.json();
+        if (data && data.reply) {
+          if (data.qrDataUrl) {
+            await fetch("/api/chat/send-media", {
+              method: "POST",
+              headers: authHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({ jid: selectedChatJid, dataUrl: data.qrDataUrl, caption: data.reply })
+            });
+          } else {
+            await fetch("/api/chat/send", {
+              method: "POST",
+              headers: authHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({ jid: selectedChatJid, text: data.reply, isAssistant: false })
+            });
+          }
+          showToast("💳 Cobro SINPE enviado al chat");
+          await fetchDashboard();
+        }
+      } catch (e) {
+        showToast("Error enviando cobro");
+      }
+    }
+
+    async function quickSendCalcomToChat() {
+      if (!selectedChatJid) return;
+      const text = "Hola, con gusto puedes elegir la fecha y hora que mejor te convenga en nuestra agenda oficial de reuniones:\n\n📅 https://cal.com/santidelgados\n\nQuedamos a tu completa disposición.";
+      try {
+        const res = await fetch("/api/chat/send", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ jid: selectedChatJid, text, isAssistant: false })
+        });
+        if (res.ok) {
+          showToast("📅 Agenda Cal.com enviada al chat");
+          await fetchDashboard();
+        }
+      } catch (e) {
+        showToast("Error de conexión");
+      }
+    }
+
+    async function quickSaveActiveChatAsLead() {
+      if (!selectedChatJid) return;
+      const chat = (dashboardData.chats || []).find(c => c.jid === selectedChatJid) || {};
+      const name = chat.name || prompt("Nombre del prospecto:", "Contacto WhatsApp") || "Contacto WhatsApp";
+      const phone = chat.phone || selectedChatJid.split("@")[0].replace(/\D/g, "");
+      const plan = prompt("Plan de interés:", "Atención Comercial / IA") || "Atención Comercial / IA";
+
+      try {
+        const res = await fetch("/api/leads/create-from-chat", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ phone, name, planInterest: plan })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          if (data.alreadyExists) {
+            showToast(`🎯 Ya registrado como Lead #${data.id}`);
+          } else {
+            showToast(`🎯 Nuevo Lead #${data.id} guardado en CRM`);
+            await fetchLeads();
+          }
+        } else {
+          showToast(data.error || "Error al guardar lead");
+        }
+      } catch (e) {
+        showToast("Error al conectar con CRM");
+      }
+    }
+
+    function toggleAgentEditor(slug) {
+      const ed = document.getElementById("ag-editor-" + slug);
+      if (ed) {
+        ed.style.display = ed.style.display === "none" ? "block" : "none";
+      }
+    }
+
+    async function saveAgentSettings(slug) {
+      const role = document.getElementById("ag-role-" + slug)?.value.trim() || "";
+      const systemPrompt = document.getElementById("ag-prompt-" + slug)?.value.trim() || "";
+      try {
+        const res = await fetch("/api/agents/update", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ slug, role, systemPrompt, temperature: 0.4 })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          showToast(`✅ Agente @${slug} guardado`);
+          toggleAgentEditor(slug);
+          await fetchAgents();
+        } else {
+          showToast(data.error || "Error guardando agente");
+        }
+      } catch (e) {
+        showToast("Error de conexión");
+      }
+    }
+
+    // Web Audio Chime & PWA Capabilities
+    let lastSeenMessageCount = 0;
+    let audioChimeCtx = null;
+
+    function playNotificationChime() {
+      if (localStorage.getItem("wabot_sound_enabled") === "false") return;
+      try {
+        if (!audioChimeCtx) audioChimeCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioChimeCtx.state === "suspended") audioChimeCtx.resume();
+        const now = audioChimeCtx.currentTime;
+
+        // Primary soft bell tone (A5)
+        const osc1 = audioChimeCtx.createOscillator();
+        const gain1 = audioChimeCtx.createGain();
+        osc1.type = "sine";
+        osc1.frequency.setValueAtTime(880, now);
+        gain1.gain.setValueAtTime(0.08, now);
+        gain1.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+        osc1.connect(gain1);
+        gain1.connect(audioChimeCtx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.35);
+
+        // Harmonic crystal tone (E6)
+        const osc2 = audioChimeCtx.createOscillator();
+        const gain2 = audioChimeCtx.createGain();
+        osc2.type = "sine";
+        osc2.frequency.setValueAtTime(1318.51, now + 0.1);
+        gain2.gain.setValueAtTime(0.09, now + 0.1);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+        osc2.connect(gain2);
+        gain2.connect(audioChimeCtx.destination);
+        osc2.start(now + 0.1);
+        osc2.stop(now + 0.55);
+      } catch (e) {}
+    }
+
+    function toggleSoundNotification() {
+      const isCurrentlyEnabled = localStorage.getItem("wabot_sound_enabled") !== "false";
+      const nextState = !isCurrentlyEnabled;
+      localStorage.setItem("wabot_sound_enabled", nextState ? "true" : "false");
+      updateSoundButtonUI(nextState);
+      if (nextState) {
+        playNotificationChime();
+        showToast("🔔 Sonido de mensajes activado");
+      } else {
+        showToast("🔕 Sonido silenciado");
+      }
+    }
+
+    function updateSoundButtonUI(enabled) {
+      const btn = document.getElementById("sound-toggle-btn");
+      if (!btn) return;
+      if (enabled) {
+        btn.innerHTML = "🔔 Sonido";
+        btn.style.borderColor = "var(--wa-green)";
+        btn.style.color = "var(--wa-green)";
+      } else {
+        btn.innerHTML = "🔕 Silencio";
+        btn.style.borderColor = "var(--text-muted)";
+        btn.style.color = "var(--text-muted)";
+      }
+    }
+
+    // Register Service Worker for ultra-fast PWA caching on iPhone & Android
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+
+    // Initialize saved preferences (Default: IAnalitics Clean SaaS)
+    const storedTheme = localStorage.getItem("wabot_theme");
+    applyVisualTheme((!storedTheme || storedTheme === "glass") ? "ianalitics" : storedTheme);
+    updateSoundButtonUI(localStorage.getItem("wabot_sound_enabled") !== "false");
+
+    fetchLeads();
+    fetchAgents();
     fetchDashboard();
     setInterval(fetchDashboard, 2500);
+    setInterval(fetchLeads, 12000);
   </script>
 </body>
 </html>
