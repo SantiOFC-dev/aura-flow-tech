@@ -1006,10 +1006,12 @@ async function handleAssistantWhatsAppCommand(cmd, arg) {
 async function startWhatsAppBot() {
   try {
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-    let version = [2, 3000, 1015901307];
+    let version = [2, 3000, 1056491763];
     try {
       const latest = await fetchLatestBaileysVersion();
-      if (latest?.version) version = latest.version;
+      if (latest?.version && (latest.version[2] || 0) > version[2]) {
+        version = latest.version;
+      }
     } catch (e) {}
 
     const logger = pino({ level: "silent" });
