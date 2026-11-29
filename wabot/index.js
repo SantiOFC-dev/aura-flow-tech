@@ -419,6 +419,7 @@ function isOwnerCurrentlyAway(chatObj = null) {
 function unwrapMessage(message) {
   if (!message) return null;
   if (message.deviceSentMessage?.message) return unwrapMessage(message.deviceSentMessage.message);
+  if (message.soundStickerMessage?.message) return unwrapMessage(message.soundStickerMessage.message);
   if (message.ephemeralMessage?.message) return unwrapMessage(message.ephemeralMessage.message);
   if (message.viewOnceMessage?.message) return unwrapMessage(message.viewOnceMessage.message);
   if (message.viewOnceMessageV2?.message) return unwrapMessage(message.viewOnceMessageV2.message);
@@ -453,7 +454,11 @@ function describeMessageForDashboard(msg) {
     return { mediaType: "📷 imagen", text: text || "📷 [Imagen]" };
   }
   if (m.stickerMessage) {
-    return { mediaType: "✨ sticker", text: text || "✨ [Sticker]" };
+    const isSound = Boolean(m.stickerMessage.audio);
+    return {
+      mediaType: isSound ? "🔊 sticker con sonido" : "✨ sticker",
+      text: isSound ? "🔊 [Sticker con Sonido]" : (text || "✨ [Sticker]"),
+    };
   }
   if (m.audioMessage) {
     const secs = m.audioMessage.seconds ? ` (${m.audioMessage.seconds}s)` : "";
@@ -1095,6 +1100,9 @@ async function startWhatsAppBot() {
 
           const desc = describeMessageForDashboard(msg);
           const text = extractMessageText(msg);
+          if (!text && !unwrapped.stickerMessage && !unwrapped.imageMessage && !unwrapped.audioMessage) {
+            addLog(`🔍 RAW MSG [${desc.mediaType}]: ${JSON.stringify(msg.message).slice(0, 300)}`);
+          }
 
           // Ensure chat exists in dashboard store
           const chat = await ensureChatEntry(remoteJid, pushName, fromMe);
@@ -1464,15 +1472,29 @@ async function startWhatsAppBot() {
             (store.assistant.mode === "auto" && isOwnerCurrentlyAway(chat)) ||
             (replyNewChats && isNewChat);
 
+          const myJidNum = (sock?.user?.id || "").split(":")[0].replace(/\D/g, "");
+          const myLidNum = (sock?.user?.lid || "").split(":")[0].replace(/\D/g, "");
+          const msgContextInfo =
+            unwrapped?.extendedTextMessage?.contextInfo ||
+            unwrapped?.imageMessage?.contextInfo ||
+            unwrapped?.stickerMessage?.contextInfo ||
+            unwrapped?.videoMessage?.contextInfo;
+          const mentionedList = msgContextInfo?.mentionedJid || [];
+          const isMentionedInGroup = chat.isGroup && (
+            mentionedList.some(j => (myJidNum && j.includes(myJidNum)) || (myLidNum && j.includes(myLidNum))) ||
+            /\b(bot|auraflow|aura|gemini)\b/i.test(text || "") ||
+            Boolean(msgContextInfo?.quotedMessage && (sentByBotIds.has(msgContextInfo.stanzaId) || (fromMe && isSelfChat)))
+          );
+
           const shouldHandleAi = isSelfChat
             ? !botKind && !unwrapped.reactionMessage
             : (
                 !fromMe &&
                 !unwrapped.reactionMessage &&
-                (!store.assistant.onlyPrivateChats || !chat.isGroup) &&
+                (!store.assistant.onlyPrivateChats || !chat.isGroup || isMentionedInGroup || unwrapped.stickerMessage) &&
                 !chat.muteAssistant &&
                 store.assistant.mode !== "off" &&
-                isAwayActive
+                (isAwayActive || isMentionedInGroup || unwrapped.stickerMessage || !store.assistant.onlyPrivateChats)
               );
 
           if (shouldHandleAi && isNewChat && replyNewChats && store.assistant.mode === "commands_only") {
