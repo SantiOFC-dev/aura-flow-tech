@@ -420,6 +420,7 @@ function unwrapMessage(message) {
   if (!message) return null;
   if (message.deviceSentMessage?.message) return unwrapMessage(message.deviceSentMessage.message);
   if (message.soundStickerMessage?.message) return unwrapMessage(message.soundStickerMessage.message);
+  if (message.associatedChildMessage?.message) return unwrapMessage(message.associatedChildMessage.message);
   if (message.ephemeralMessage?.message) return unwrapMessage(message.ephemeralMessage.message);
   if (message.viewOnceMessage?.message) return unwrapMessage(message.viewOnceMessage.message);
   if (message.viewOnceMessageV2?.message) return unwrapMessage(message.viewOnceMessageV2.message);

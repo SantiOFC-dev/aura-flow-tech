@@ -809,12 +809,24 @@ async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName
   if (isVideo) {
     const tmpIn = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`;
     const tmpOut = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.webp`;
+    const tmpAudio = `/tmp/vid_aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.ogg`;
+    let extractedAudioBuf = null;
     try {
       fs.writeFileSync(tmpIn, imgBuf);
       const { execSync } = require("child_process");
+
+      // 1. Extraer pista de audio original del video
+      try {
+        execSync(`ffmpeg -y -i "${tmpIn}" -t 15 -vn -map 0:a:0 -c:a libopus -b:a 48k -f ogg "${tmpAudio}" 2>/dev/null`, { timeout: 10000 });
+        if (fs.existsSync(tmpAudio) && fs.statSync(tmpAudio).size > 500) {
+          extractedAudioBuf = fs.readFileSync(tmpAudio);
+        }
+      } catch (eAud) {}
+
+      // 2. Convertir video a Sticker Animado WebP (512x512, 15fps, max 6s)
       let vf = "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(512-iw)/2:(512-ih)/2:color=#00000000";
       if (textOverlay && typeof textOverlay === "string" && textOverlay.trim().length > 0) {
-        const cleanText = textOverlay.trim().replace(/['"\\]/g, "");
+        const cleanText = textOverlay.trim().replace(/['"\\]/g, "").toUpperCase();
         vf += `,drawtext=text='${cleanText}':fontcolor=white:fontsize=36:x=(w-text_w)/2:y=h-th-25:borderw=3:bordercolor=black`;
       }
       execSync(`ffmpeg -y -i "${tmpIn}" -t 6 -vf "${vf}" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 45 -loop 0 -an -vsync 0 "${tmpOut}" 2>/dev/null`, { timeout: 25000 });
@@ -825,7 +837,11 @@ async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName
       }
       if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) {
         const animWebp = fs.readFileSync(tmpOut);
-        return await addStickerExif(animWebp, packName, authorName);
+        const finalSticker = await addStickerExif(animWebp, packName, authorName);
+        if (finalSticker && extractedAudioBuf) {
+          finalSticker.audioBuffer = extractedAudioBuf;
+        }
+        return finalSticker;
       }
     } catch (errAnim) {
       // Fallback a extraer 1 frame si fallara la animación
@@ -839,6 +855,7 @@ async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName
     } finally {
       try { fs.unlinkSync(tmpIn); } catch {}
       try { fs.unlinkSync(tmpOut); } catch {}
+      try { fs.unlinkSync(tmpAudio); } catch {}
     }
   }
 
@@ -3263,6 +3280,7 @@ async function handleBotCommand(rawMessage, context = {}) {
       return {
         reply: `✨ *Sticker creado y editado con éxito*${editDetail}`,
         stickerBuffer,
+        audioBuffer: stickerBuffer?.audioBuffer || null,
         node_badge: "STICKER MAKER",
       };
     }
