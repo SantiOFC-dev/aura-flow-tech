@@ -573,21 +573,46 @@ function saveAudioBufferForDashboard(audioBuf, msgId, extHint = "ogg") {
 async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg = null) {
   try {
     if (!sock?.waUploadToServer) return null;
+
+    // 1. Limpiar y transcodificar el audio a Opus mono 48kHz (estándar estricto de WhatsApp iOS/Android)
+    let cleanAudio = audioBuffer;
+    const tmpIn = `/tmp/snd_in_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.ogg`;
+    const tmpOut = `/tmp/snd_out_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.ogg`;
+    try {
+      fs.writeFileSync(tmpIn, audioBuffer);
+      const { execSync } = require("child_process");
+      execSync(`ffmpeg -y -i "${tmpIn}" -vn -map 0:a:0 -c:a libopus -ar 48000 -ac 1 -b:a 48k -f ogg "${tmpOut}" 2>/dev/null`, { timeout: 12000 });
+      if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 200) {
+        cleanAudio = fs.readFileSync(tmpOut);
+      }
+    } catch (eConv) {} finally {
+      try { fs.unlinkSync(tmpIn); } catch {}
+      try { fs.unlinkSync(tmpOut); } catch {}
+    }
+
+    // 2. Subir audio a WhatsApp CDN
     const audioMedia = await prepareWAMessageMedia(
-      { audio: audioBuffer, mimetype: "audio/ogg; codecs=opus", ptt: false },
+      { audio: cleanAudio, mimetype: "audio/ogg; codecs=opus", ptt: false },
       { upload: sock.waUploadToServer }
     );
+
+    // 3. Subir sticker WebP a WhatsApp CDN
     const stickerMedia = await prepareWAMessageMedia(
       { sticker: stickerBuffer },
       { upload: sock.waUploadToServer }
     );
     if (!stickerMedia?.stickerMessage || !audioMedia?.audioMessage) return null;
 
+    // 4. Configurar waveform y formato exacto de AudioMessage para Sound Stickers
+    const audioMsgObj = { ...audioMedia.audioMessage };
+    delete audioMsgObj.ptt;
+    audioMsgObj.waveform = crypto.randomBytes(64);
+
     const soundSticker = proto.Message.StickerMessage.create({
       ...stickerMedia.stickerMessage,
       soundEffectType: 0,
       emoji: "🎵",
-      audio: audioMedia.audioMessage,
+      audio: proto.Message.AudioMessage.create(audioMsgObj),
     });
 
     const soundStickerMsg = proto.Message.create({
@@ -601,6 +626,10 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
     const msgId = generateMessageIDV2(sock.user?.id);
     await sock.relayMessage(jid, soundStickerMsg, {
       messageId: msgId,
+      additionalAttributes: {
+        mediatype: "sticker",
+      },
+      useCachedGroupMetadata: true,
     });
     return { key: { id: msgId, remoteJid: jid } };
   } catch (err) {
