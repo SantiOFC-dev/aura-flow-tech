@@ -14,6 +14,9 @@ const {
   DisconnectReason,
   fetchLatestBaileysVersion,
   downloadMediaMessage,
+  prepareWAMessageMedia,
+  generateMessageIDV2,
+  proto,
   Browsers,
 } = require("@whiskeysockets/baileys");
 
@@ -565,6 +568,45 @@ function saveAudioBufferForDashboard(audioBuf, msgId, extHint = "ogg") {
     addLog(`⚠️ Error guardando audio para dashboard: ${e.message}`);
   }
   return null;
+}
+
+async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg = null) {
+  try {
+    if (!sock?.waUploadToServer) return null;
+    const audioMedia = await prepareWAMessageMedia(
+      { audio: audioBuffer, mimetype: "audio/ogg; codecs=opus", ptt: false },
+      { upload: sock.waUploadToServer }
+    );
+    const stickerMedia = await prepareWAMessageMedia(
+      { sticker: stickerBuffer },
+      { upload: sock.waUploadToServer }
+    );
+    if (!stickerMedia?.stickerMessage || !audioMedia?.audioMessage) return null;
+
+    const soundSticker = proto.Message.StickerMessage.create({
+      ...stickerMedia.stickerMessage,
+      soundEffectType: 0,
+      emoji: "🎵",
+      audio: audioMedia.audioMessage,
+    });
+
+    const soundStickerMsg = proto.Message.create({
+      soundStickerMessage: proto.Message.FutureProofMessage.create({
+        message: proto.Message.create({
+          stickerMessage: soundSticker,
+        }),
+      }),
+    });
+
+    const msgId = generateMessageIDV2(sock.user?.id);
+    await sock.relayMessage(jid, soundStickerMsg, {
+      messageId: msgId,
+    });
+    return { key: { id: msgId, remoteJid: jid } };
+  } catch (err) {
+    addLog(`⚠️ Error enviando Sound Sticker nativo: ${err.message}`);
+    return null;
+  }
 }
 
 async function extractAndSaveAudioFromMsg(msg, unwrapped, logger) {
@@ -1322,6 +1364,21 @@ async function startWhatsAppBot() {
             }
 
             if (result.stickerBuffer) {
+              // Intento prioritario: enviar como SOUND STICKER NATIVO (Field 134 con audio incrustado)
+              if (result.audioBuffer) {
+                try {
+                  addLog(`🔊 Enviando Sound Sticker nativo para ${pushName}...`);
+                  const sentNative = await sendSoundSticker(sock, remoteJid, result.stickerBuffer, result.audioBuffer, msg);
+                  if (sentNative?.key?.id) {
+                    markSentByBot(sentNative.key.id, "bot_command");
+                    addLog(`🔊 Sound Sticker nativo enviado exitosamente a ${pushName}`);
+                    continue;
+                  }
+                } catch (eNative) {
+                  addLog(`⚠️ Falló envío nativo de sound sticker, usando fallback: ${eNative.message}`);
+                }
+              }
+
               const sent = await sock.sendMessage(remoteJid, { sticker: result.stickerBuffer }, { quoted: msg });
               if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
 
