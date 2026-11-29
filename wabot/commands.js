@@ -791,7 +791,67 @@ async function createTextSticker(text, packName = "AuraFlow Bot", authorName = "
   return await addStickerExif(rawWebp, packName, authorName);
 }
 
-async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName = "Ing. Santiago Delgado Leiva", textOverlay = "") {
+function generateNormalizedWaveform(oggOrWavPath) {
+  try {
+    const { execSync } = require("child_process");
+    const rawPcm = execSync(`ffmpeg -i "${oggOrWavPath}" -f s16le -ac 1 -ar 8000 - 2>/dev/null`, { maxBuffer: 10 * 1024 * 1024 });
+    const samples = 64;
+    const int16 = new Int16Array(rawPcm.buffer, rawPcm.byteOffset, Math.floor(rawPcm.length / 2));
+    const blockSize = Math.floor(int16.length / samples);
+    if (blockSize <= 0) return Buffer.alloc(64, 50);
+    const filtered = [];
+    for (let i = 0; i < samples; i++) {
+      let sum = 0;
+      for (let j = 0; j < blockSize; j++) {
+        sum += Math.abs(int16[i * blockSize + j]);
+      }
+      filtered.push(sum / blockSize);
+    }
+    const max = Math.max(...filtered, 1);
+    return Buffer.from(filtered.map(v => Math.min(100, Math.max(0, Math.floor((v / max) * 100)))));
+  } catch {
+    return Buffer.alloc(64, 50);
+  }
+}
+
+function detectLeadingSilence(mediaPath) {
+  try {
+    const { execSync } = require("child_process");
+    const out = execSync(`ffmpeg -i "${mediaPath}" -af "silencedetect=noise=-30dB:d=0.5" -f null - 2>&1`, { encoding: "utf8", timeout: 8000 });
+    const match = out.match(/silence_start:\s*0[\s\S]*?silence_end:\s*([\d\.]+)/);
+    if (match && match[1]) {
+      const silenceEnd = parseFloat(match[1]);
+      if (silenceEnd > 1.2) {
+        return Math.max(0, silenceEnd - 0.15);
+      }
+    }
+  } catch (e) {}
+  return 0;
+}
+
+function fixAndTranscodeAudio(audioOrVideoBuffer, startOffsetSec = 0) {
+  if (!audioOrVideoBuffer || audioOrVideoBuffer.length === 0) return null;
+  const tmpIn = `/tmp/snd_fix_in_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const tmpOut = `/tmp/snd_fix_out_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.ogg`;
+  try {
+    fs.writeFileSync(tmpIn, audioOrVideoBuffer);
+    const { execSync } = require("child_process");
+    const ssOpt = startOffsetSec > 0 ? `-ss ${startOffsetSec.toFixed(2)}` : "";
+    execSync(`ffmpeg -y ${ssOpt} -i "${tmpIn}" -t 8 -vn -map 0:a:0? -c:a libopus -ar 48000 -ac 1 -b:a 48k -f ogg "${tmpOut}" 2>/dev/null`, { timeout: 12000 });
+    if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 200) {
+      const cleanAudio = fs.readFileSync(tmpOut);
+      const waveform = generateNormalizedWaveform(tmpOut);
+      return { audioBuffer: cleanAudio, waveform };
+    }
+  } catch (e) {
+  } finally {
+    try { fs.unlinkSync(tmpIn); } catch {}
+    try { fs.unlinkSync(tmpOut); } catch {}
+  }
+  return null;
+}
+
+async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName = "Ing. Santiago Delgado Leiva", textOverlay = "", extraAudio = null, extraVisual = null) {
   let imgBuf = inputBuffer;
   if (!imgBuf || imgBuf.length === 0) return null;
 
@@ -805,41 +865,111 @@ async function imageToSticker(inputBuffer, packName = "AuraFlow Bot", authorName
       imgBuf.slice(0, 3).toString("ascii") === "GIF")
   );
 
-  // Si es un video o GIF animado -> Convertir directamente a Sticker Animado WebP de WhatsApp
+  const isAudio = Boolean(
+    imgBuf &&
+    imgBuf.length > 8 &&
+    !isVideo &&
+    (imgBuf.slice(0, 4).toString("ascii") === "OggS" ||
+      imgBuf.slice(0, 3).toString("ascii") === "ID3" ||
+      (imgBuf[0] === 0xff && (imgBuf[1] & 0xe0) === 0xe0) ||
+      (imgBuf.slice(0, 4).toString("ascii") === "RIFF" && imgBuf.slice(8, 12).toString("ascii") === "WAVE"))
+  );
+
+  // Caso 1: El usuario envió un audio / nota de voz con -s
+  if (isAudio) {
+    let effectiveAudio = extraAudio || imgBuf;
+    const fixedAudio = fixAndTranscodeAudio(effectiveAudio, 0);
+
+    // Si se adjuntó o citó una imagen o video, usarlo como base visual
+    if (extraVisual && extraVisual.length > 0) {
+      const visualSticker = await imageToSticker(extraVisual, packName, authorName, textOverlay);
+      if (visualSticker && fixedAudio) {
+        visualSticker.audioBuffer = fixedAudio.audioBuffer;
+        visualSticker.waveform = fixedAudio.waveform;
+        return visualSticker;
+      }
+    }
+
+    // Si no hay imagen o video citado, generar un Sticker Animado de Ondas de Sonido profesional
+    const tmpAudioIn = `/tmp/aud_in_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.ogg`;
+    const tmpWebpOut = `/tmp/aud_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.webp`;
+    try {
+      fs.writeFileSync(tmpAudioIn, fixedAudio?.audioBuffer || effectiveAudio);
+      const { execSync } = require("child_process");
+      execSync(`ffmpeg -y -i "${tmpAudioIn}" -t 5 -filter_complex "[0:a]showwaves=s=512x512:mode=p2p:colors=0x22c55e:scale=cbrt,format=yuva420p[v]" -map "[v]" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 40 -loop 0 -vsync 0 "${tmpWebpOut}" 2>/dev/null`, { timeout: 20000 });
+      if (fs.existsSync(tmpWebpOut) && fs.statSync(tmpWebpOut).size > 0) {
+        const animWebp = fs.readFileSync(tmpWebpOut);
+        const finalSticker = await addStickerExif(animWebp, packName, authorName);
+        if (finalSticker) {
+          finalSticker.audioBuffer = fixedAudio?.audioBuffer || effectiveAudio;
+          finalSticker.waveform = fixedAudio?.waveform || generateNormalizedWaveform(tmpAudioIn);
+          finalSticker.isAnimated = true;
+          return finalSticker;
+        }
+      }
+    } catch (eAudStk) {
+    } finally {
+      try { fs.unlinkSync(tmpAudioIn); } catch {}
+      try { fs.unlinkSync(tmpWebpOut); } catch {}
+    }
+  }
+
+  // Caso 2: El usuario envió un video o GIF animado
   if (isVideo) {
     const tmpIn = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`;
     const tmpOut = `/tmp/vid_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.webp`;
     const tmpAudio = `/tmp/vid_aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.ogg`;
     let extractedAudioBuf = null;
+    let computedWaveform = null;
     try {
       fs.writeFileSync(tmpIn, imgBuf);
       const { execSync } = require("child_process");
 
-      // 1. Extraer pista de audio original del video
-      try {
-        execSync(`ffmpeg -y -i "${tmpIn}" -t 15 -vn -map 0:a:0 -c:a libopus -b:a 48k -f ogg "${tmpAudio}" 2>/dev/null`, { timeout: 10000 });
-        if (fs.existsSync(tmpAudio) && fs.statSync(tmpAudio).size > 500) {
-          extractedAudioBuf = fs.readFileSync(tmpAudio);
-        }
-      } catch (eAud) {}
+      // 1. Detectar si el video tiene silencio prolongado al inicio para iniciar donde comienza la acción/sonido
+      const startSec = detectLeadingSilence(tmpIn);
+      const ssOpt = startSec > 0 ? `-ss ${startSec.toFixed(2)}` : "";
 
-      // 2. Convertir video a Sticker Animado WebP (512x512, 15fps, max 6s)
-      let vf = "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(512-iw)/2:(512-ih)/2:color=#00000000";
+      // 2. Extraer y reparar audio con el estándar estricto de WhatsApp (Opus mono 48kHz)
+      if (extraAudio) {
+        const fixed = fixAndTranscodeAudio(extraAudio, 0);
+        if (fixed) {
+          extractedAudioBuf = fixed.audioBuffer;
+          computedWaveform = fixed.waveform;
+        }
+      } else {
+        try {
+          execSync(`ffmpeg -y ${ssOpt} -i "${tmpIn}" -t 8 -vn -map 0:a:0? -c:a libopus -ar 48000 -ac 1 -b:a 48k -f ogg "${tmpAudio}" 2>/dev/null`, { timeout: 12000 });
+          if (fs.existsSync(tmpAudio) && fs.statSync(tmpAudio).size > 200) {
+            extractedAudioBuf = fs.readFileSync(tmpAudio);
+            computedWaveform = generateNormalizedWaveform(tmpAudio);
+          }
+        } catch (eAud) {}
+      }
+
+      // 2. Convertir video a Sticker Animado WebP (máx 480KB para que WhatsApp reproduzca el movimiento)
+      let vf = "scale=512:512:force_original_aspect_ratio=decrease,fps=14,pad=512:512:(512-iw)/2:(512-ih)/2:color=#00000000";
       if (textOverlay && typeof textOverlay === "string" && textOverlay.trim().length > 0) {
         const cleanText = textOverlay.trim().replace(/['"\\]/g, "").toUpperCase();
         vf += `,drawtext=text='${cleanText}':fontcolor=white:fontsize=36:x=(w-text_w)/2:y=h-th-25:borderw=3:bordercolor=black`;
       }
-      execSync(`ffmpeg -y -i "${tmpIn}" -t 6 -vf "${vf}" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 45 -loop 0 -an -vsync 0 "${tmpOut}" 2>/dev/null`, { timeout: 25000 });
+      execSync(`ffmpeg -y ${ssOpt} -i "${tmpIn}" -t 5 -vf "${vf}" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 40 -loop 0 -an -vsync 0 "${tmpOut}" 2>/dev/null`, { timeout: 25000 });
       let outSize = fs.existsSync(tmpOut) ? fs.statSync(tmpOut).size : 0;
-      if (outSize > 950000) {
-        // Reducir resolución y FPS si excede 950KB (WhatsApp rechaza stickers > 1MB)
-        execSync(`ffmpeg -y -i "${tmpIn}" -t 5 -vf "scale=384:384:force_original_aspect_ratio=decrease,fps=12,pad=384:384:(384-iw)/2:(384-ih)/2:color=#00000000" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 35 -loop 0 -an -vsync 0 "${tmpOut}" 2>/dev/null`, { timeout: 25000 });
+      if (outSize > 480000 || outSize === 0) {
+        // Reducir resolución y FPS para asegurar que no supere 480KB (WhatsApp congela stickers animados > 500KB)
+        execSync(`ffmpeg -y ${ssOpt} -i "${tmpIn}" -t 4 -vf "scale=384:384:force_original_aspect_ratio=decrease,fps=12,pad=384:384:(384-iw)/2:(384-ih)/2:color=#00000000" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 30 -loop 0 -an -vsync 0 "${tmpOut}" 2>/dev/null`, { timeout: 25000 });
+        outSize = fs.existsSync(tmpOut) ? fs.statSync(tmpOut).size : 0;
+      }
+      if (outSize > 480000) {
+        // Reducción adicional si fuera necesario
+        execSync(`ffmpeg -y ${ssOpt} -i "${tmpIn}" -t 3 -vf "scale=320:320:force_original_aspect_ratio=decrease,fps=10,pad=320:320:(320-iw)/2:(320-ih)/2:color=#00000000" -vcodec libwebp -lossless 0 -compression_level 4 -q:v 25 -loop 0 -an -vsync 0 "${tmpOut}" 2>/dev/null`, { timeout: 25000 });
       }
       if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) {
         const animWebp = fs.readFileSync(tmpOut);
         const finalSticker = await addStickerExif(animWebp, packName, authorName);
         if (finalSticker && extractedAudioBuf) {
           finalSticker.audioBuffer = extractedAudioBuf;
+          finalSticker.waveform = computedWaveform;
+          finalSticker.isAnimated = true;
         }
         return finalSticker;
       }
@@ -3275,13 +3405,21 @@ async function handleBotCommand(rawMessage, context = {}) {
 
     if (context.mediaBuffer) {
       const stickerText = (arg && !arg.includes("|")) ? arg.trim() : "";
-      const stickerBuffer = await imageToSticker(context.mediaBuffer, customPack, customAuthor, stickerText);
-      const editDetail = stickerText ? ` con texto "${stickerText}"` : " (Recorte profesional y realce de color)";
+      const stickerBuffer = await imageToSticker(
+        context.mediaBuffer,
+        customPack,
+        customAuthor,
+        stickerText,
+        context.audioBuffer,
+        context.videoBuffer || context.imageBuffer
+      );
+      const isSound = Boolean(stickerBuffer?.audioBuffer);
+      const editDetail = stickerText ? ` con texto "${stickerText}"` : (isSound ? " (Con audio nativo sincronizado 🔊)" : " (Recorte profesional y realce de color)");
       return {
-        reply: `✨ *Sticker creado y editado con éxito*${editDetail}`,
+        reply: `✨ *Sticker ${isSound ? "con sonido " : ""}creado y editado con éxito*${editDetail}`,
         stickerBuffer,
         audioBuffer: stickerBuffer?.audioBuffer || null,
-        node_badge: "STICKER MAKER",
+        node_badge: isSound ? "SOUND STICKER" : "STICKER MAKER",
       };
     }
 

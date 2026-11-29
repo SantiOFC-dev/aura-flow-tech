@@ -570,20 +570,50 @@ function saveAudioBufferForDashboard(audioBuf, msgId, extHint = "ogg") {
   return null;
 }
 
+function generateNormalizedWaveform(oggOrWavPath) {
+  try {
+    const { execSync } = require("child_process");
+    const rawPcm = execSync(`ffmpeg -i "${oggOrWavPath}" -f s16le -ac 1 -ar 8000 - 2>/dev/null`, { maxBuffer: 10 * 1024 * 1024 });
+    const samples = 64;
+    const int16 = new Int16Array(rawPcm.buffer, rawPcm.byteOffset, Math.floor(rawPcm.length / 2));
+    const blockSize = Math.floor(int16.length / samples);
+    if (blockSize <= 0) return Buffer.alloc(64, 50);
+    const filtered = [];
+    for (let i = 0; i < samples; i++) {
+      let sum = 0;
+      for (let j = 0; j < blockSize; j++) {
+        sum += Math.abs(int16[i * blockSize + j]);
+      }
+      filtered.push(sum / blockSize);
+    }
+    const max = Math.max(...filtered, 1);
+    return Buffer.from(filtered.map(v => Math.min(100, Math.max(0, Math.floor((v / max) * 100)))));
+  } catch {
+    return Buffer.alloc(64, 50);
+  }
+}
+
 async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg = null) {
   try {
     if (!sock?.waUploadToServer) return null;
 
     // 1. Limpiar y transcodificar el audio a Opus mono 48kHz (estándar estricto de WhatsApp iOS/Android)
     let cleanAudio = audioBuffer;
+    let computedWaveform = null;
+    let audioSecs = 0;
     const tmpIn = `/tmp/snd_in_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.ogg`;
     const tmpOut = `/tmp/snd_out_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.ogg`;
     try {
       fs.writeFileSync(tmpIn, audioBuffer);
       const { execSync } = require("child_process");
-      execSync(`ffmpeg -y -i "${tmpIn}" -vn -map 0:a:0 -c:a libopus -ar 48000 -ac 1 -b:a 48k -f ogg "${tmpOut}" 2>/dev/null`, { timeout: 12000 });
+      execSync(`ffmpeg -y -i "${tmpIn}" -vn -map 0:a:0? -c:a libopus -ar 48000 -ac 1 -b:a 48k -f ogg "${tmpOut}" 2>/dev/null`, { timeout: 12000 });
       if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 200) {
         cleanAudio = fs.readFileSync(tmpOut);
+        computedWaveform = generateNormalizedWaveform(tmpOut);
+        try {
+          const probeOut = execSync(`ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${tmpOut}" 2>/dev/null`, { encoding: "utf8" });
+          audioSecs = Math.max(1, Math.round(parseFloat(probeOut) || 0));
+        } catch {}
       }
     } catch (eConv) {} finally {
       try { fs.unlinkSync(tmpIn); } catch {}
@@ -596,9 +626,11 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
       { upload: sock.waUploadToServer }
     );
 
+    const isAnimated = Boolean(stickerBuffer && (stickerBuffer.includes(Buffer.from("ANIM")) || stickerBuffer.includes(Buffer.from("ANMF")) || stickerBuffer.isAnimated));
+
     // 3. Subir sticker WebP a WhatsApp CDN
     const stickerMedia = await prepareWAMessageMedia(
-      { sticker: stickerBuffer },
+      { sticker: stickerBuffer, isAnimated },
       { upload: sock.waUploadToServer }
     );
     if (!stickerMedia?.stickerMessage || !audioMedia?.audioMessage) return null;
@@ -606,10 +638,12 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
     // 4. Configurar waveform y formato exacto de AudioMessage para Sound Stickers
     const audioMsgObj = { ...audioMedia.audioMessage };
     delete audioMsgObj.ptt;
-    audioMsgObj.waveform = crypto.randomBytes(64);
+    if (audioSecs > 0) audioMsgObj.seconds = audioSecs;
+    audioMsgObj.waveform = stickerBuffer?.waveform || computedWaveform || Buffer.alloc(64, 50);
 
     const soundSticker = proto.Message.StickerMessage.create({
       ...stickerMedia.stickerMessage,
+      isAnimated,
       soundEffectType: 0,
       emoji: "🎵",
       audio: proto.Message.AudioMessage.create(audioMsgObj),
@@ -655,26 +689,49 @@ async function extractAndSaveAudioFromMsg(msg, unwrapped, logger) {
   }
 }
 
-async function extractMediaBuffer(msg, logger) {
+async function extractMediaContext(msg, logger) {
   try {
     const m = unwrapMessage(msg?.message);
     if (!m) return null;
-    if (m.imageMessage || m.stickerMessage || m.videoMessage || m.documentMessage) {
-      return await downloadMediaMessage(
-        { key: msg.key, message: m },
-        "buffer",
-        {},
-        { logger, reuploadRequest: sock.updateMediaMessage }
-      );
+
+    let mediaBuffer = null;
+    let audioBuffer = null;
+    let videoBuffer = null;
+    let imageBuffer = null;
+    let mediaType = null;
+
+    // 1. Mensaje directo
+    if (m.videoMessage) {
+      videoBuffer = await downloadMediaMessage({ key: msg.key, message: m }, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+      mediaBuffer = videoBuffer;
+      mediaType = "video";
+    } else if (m.audioMessage) {
+      audioBuffer = await downloadMediaMessage({ key: msg.key, message: m }, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+      mediaBuffer = audioBuffer;
+      mediaType = "audio";
+    } else if (m.imageMessage) {
+      imageBuffer = await downloadMediaMessage({ key: msg.key, message: m }, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+      mediaBuffer = imageBuffer;
+      mediaType = "image";
+    } else if (m.stickerMessage) {
+      mediaBuffer = await downloadMediaMessage({ key: msg.key, message: m }, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+      mediaType = "sticker";
+    } else if (m.documentMessage) {
+      mediaBuffer = await downloadMediaMessage({ key: msg.key, message: m }, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+      mediaType = "document";
     }
+
+    // 2. Mensaje citado / respondido
     const contextInfo =
       m.extendedTextMessage?.contextInfo ||
       m.imageMessage?.contextInfo ||
       m.stickerMessage?.contextInfo ||
       m.videoMessage?.contextInfo ||
+      m.audioMessage?.contextInfo ||
       m.documentMessage?.contextInfo;
+
     const quoted = unwrapMessage(contextInfo?.quotedMessage);
-    if (quoted && (quoted.imageMessage || quoted.stickerMessage || quoted.videoMessage || quoted.documentMessage)) {
+    if (quoted) {
       const fakeMsg = {
         key: {
           remoteJid: msg.key.remoteJid,
@@ -683,12 +740,48 @@ async function extractMediaBuffer(msg, logger) {
         },
         message: quoted,
       };
-      return await downloadMediaMessage(fakeMsg, "buffer", {}, { logger, reuploadRequest: sock.updateMediaMessage });
+
+      if (quoted.videoMessage && !videoBuffer) {
+        videoBuffer = await downloadMediaMessage(fakeMsg, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+        if (!mediaBuffer) {
+          mediaBuffer = videoBuffer;
+          mediaType = "video";
+        }
+      }
+      if (quoted.audioMessage && !audioBuffer) {
+        audioBuffer = await downloadMediaMessage(fakeMsg, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+        if (!mediaBuffer) {
+          mediaBuffer = audioBuffer;
+          mediaType = "audio";
+        }
+      }
+      if (quoted.imageMessage && !imageBuffer && !videoBuffer) {
+        imageBuffer = await downloadMediaMessage(fakeMsg, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+        if (!mediaBuffer) {
+          mediaBuffer = imageBuffer;
+          mediaType = "image";
+        }
+      }
+      if (quoted.stickerMessage && !mediaBuffer) {
+        mediaBuffer = await downloadMediaMessage(fakeMsg, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+        mediaType = "sticker";
+      }
+      if (quoted.documentMessage && !mediaBuffer) {
+        mediaBuffer = await downloadMediaMessage(fakeMsg, "buffer", {}, { logger, reuploadRequest: sock?.updateMediaMessage });
+        mediaType = "document";
+      }
     }
+
+    return { mediaBuffer, audioBuffer, videoBuffer, imageBuffer, mediaType };
   } catch (e) {
-    addLog(`⚠️ Error descargando media: ${e.message}`);
+    addLog(`⚠️ Error extrayendo media context: ${e.message}`);
+    return null;
   }
-  return null;
+}
+
+async function extractMediaBuffer(msg, logger) {
+  const ctx = await extractMediaContext(msg, logger);
+  return ctx?.mediaBuffer || null;
 }
 
 function formatForWhatsApp(text) {
@@ -1252,12 +1345,25 @@ async function startWhatsAppBot() {
             }
 
             let mediaBuffer = null;
+            let audioBuffer = null;
+            let videoBuffer = null;
+            let imageBuffer = null;
+            let mediaType = null;
+
             if (["sticker", "s", "steal", "stealn", "vision", "ver", "foto", "analizar", "mirar", "ocr", "leerfoto", "sinpe", "comprobante", "pagosinpe", "verificarsinpe", "pdf", "leerpdf", "resumenpdf", "comprimir", "compress", "marca", "watermark", "proteger", "desproteger", "pdfword", "word", "pdfimg", "fotosapdf", "unirpdf", "nobg", "recortar", "quitarfondo", "calibrar", "saldos", "saldo"].includes(cmdWord)) {
-              mediaBuffer = await extractMediaBuffer(msg, logger);
+              const mediaCtx = await extractMediaContext(msg, logger);
+              if (mediaCtx) {
+                mediaBuffer = mediaCtx.mediaBuffer;
+                audioBuffer = mediaCtx.audioBuffer;
+                videoBuffer = mediaCtx.videoBuffer;
+                imageBuffer = mediaCtx.imageBuffer;
+                mediaType = mediaCtx.mediaType;
+              }
               if (!mediaBuffer && recentChatImages.has(remoteJid)) {
                 const cached = recentChatImages.get(remoteJid);
                 if (Date.now() - cached.timestamp < 180000) { // 3 minutos de vigencia
                   mediaBuffer = cached.buffer;
+                  imageBuffer = cached.buffer;
                   addLog(`✨ Usando última imagen recibida en el chat para -${cmdWord}`);
                 }
               }
@@ -1275,7 +1381,9 @@ async function startWhatsAppBot() {
             const contextInfo =
               unwrapped?.extendedTextMessage?.contextInfo ||
               unwrapped?.imageMessage?.contextInfo ||
-              unwrapped?.stickerMessage?.contextInfo;
+              unwrapped?.stickerMessage?.contextInfo ||
+              unwrapped?.videoMessage?.contextInfo ||
+              unwrapped?.audioMessage?.contextInfo;
             if (contextInfo?.quotedMessage) {
               const qMsg = unwrapMessage(contextInfo.quotedMessage);
               quotedText = qMsg?.conversation || qMsg?.extendedTextMessage?.text || null;
@@ -1287,6 +1395,10 @@ async function startWhatsAppBot() {
               pushName,
               isOwner: Boolean(fromMe || isSelfChat || (senderPhone && senderPhone.replace(/\D/g, "").endsWith("89418680"))),
               mediaBuffer,
+              audioBuffer,
+              videoBuffer,
+              imageBuffer,
+              mediaType,
               quotedText,
               groupParticipants,
               recentMessages: (chat.messages || []).slice(-35),
@@ -1393,25 +1505,14 @@ async function startWhatsAppBot() {
             }
 
             if (result.stickerBuffer) {
-              // Intento prioritario: enviar como SOUND STICKER NATIVO (Field 134 con audio incrustado)
-              if (result.audioBuffer) {
-                try {
-                  addLog(`🔊 Enviando Sound Sticker nativo para ${pushName}...`);
-                  const sentNative = await sendSoundSticker(sock, remoteJid, result.stickerBuffer, result.audioBuffer, msg);
-                  if (sentNative?.key?.id) {
-                    markSentByBot(sentNative.key.id, "bot_command");
-                    addLog(`🔊 Sound Sticker nativo enviado exitosamente a ${pushName}`);
-                    continue;
-                  }
-                } catch (eNative) {
-                  addLog(`⚠️ Falló envío nativo de sound sticker, usando fallback: ${eNative.message}`);
-                }
-              }
+              const isAnimStk = Boolean(result.stickerBuffer && (result.stickerBuffer.includes(Buffer.from("ANIM")) || result.stickerBuffer.includes(Buffer.from("ANMF"))));
 
-              const sent = await sock.sendMessage(remoteJid, { sticker: result.stickerBuffer }, { quoted: msg });
+              // Envío garantizado del Sticker Animado / Estático a WhatsApp
+              const sent = await sock.sendMessage(remoteJid, { sticker: result.stickerBuffer, isAnimated: isAnimStk }, { quoted: msg });
               if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
+              addLog(`✨ Sticker ${isAnimStk ? "animado de video" : "estático"} entregado a ${pushName}`);
 
-              // Soporte para Stickers con Audio (nota de voz PTT complementaria)
+              // Si el sticker incluye audio (video con audio o comando -sa), enviar la nota de voz PTT sincronizada
               if (result.audioBuffer || result.ttsText) {
                 try {
                   let oggBuf = result.audioBuffer;
@@ -1426,6 +1527,7 @@ async function startWhatsAppBot() {
                       { quoted: msg }
                     );
                     if (sentAudio?.key?.id) markSentByBot(sentAudio.key.id, "bot_command");
+                    addLog(`🔊 Audio de sticker entregado a ${pushName}`);
                   }
                 } catch (eAud) {
                   logger.warn({ err: eAud }, "Error enviando audio de sticker");
@@ -1656,6 +1758,16 @@ async function startWhatsAppBot() {
               } catch (errVis) {
                 addLog(`⚠️ Error en visión automática: ${errVis.message}`);
               }
+            }
+
+            // Cachear video entrante para poder convertirlo con -s sin necesidad de citarlo
+            if (unwrapped.videoMessage && (!fromMe || isSelfChat || !sentByBotIds.has(effectiveMsgId))) {
+              try {
+                const vidBuf = await extractMediaBuffer(msg, logger);
+                if (vidBuf && vidBuf.length > 0) {
+                  recentChatImages.set(remoteJid, { buffer: vidBuf, timestamp: Date.now() });
+                }
+              } catch (eVidCache) {}
             }
 
             // 2c. Detección automática de Sticker entrante -> Responder con STICKER CON AUDIO
