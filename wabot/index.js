@@ -17,7 +17,7 @@ const {
   Browsers,
 } = require("@whiskeysockets/baileys");
 
-const { MENU_TEXT, VALID_COMMANDS, AI_COMMAND_CATALOG, inferCommandIntent, handleBotCommand, loadBotData, saveBotData, runAiHelper, runMemoryEngine } = require("./commands");
+const { MENU_TEXT, VALID_COMMANDS, AI_COMMAND_CATALOG, inferCommandIntent, handleBotCommand, loadBotData, saveBotData, runAiHelper, runMemoryEngine, createTextSticker, imageToSticker } = require("./commands");
 
 // Gateway unificado: agentes OpenClaw vía Framework (8200) con respaldo directo a 8095
 async function agentFetch(opts = {}) {
@@ -418,10 +418,13 @@ function isOwnerCurrentlyAway(chatObj = null) {
 
 function unwrapMessage(message) {
   if (!message) return null;
+  if (message.deviceSentMessage?.message) return unwrapMessage(message.deviceSentMessage.message);
   if (message.ephemeralMessage?.message) return unwrapMessage(message.ephemeralMessage.message);
   if (message.viewOnceMessage?.message) return unwrapMessage(message.viewOnceMessage.message);
   if (message.viewOnceMessageV2?.message) return unwrapMessage(message.viewOnceMessageV2.message);
+  if (message.viewOnceMessageV2Extension?.message) return unwrapMessage(message.viewOnceMessageV2Extension.message);
   if (message.documentWithCaptionMessage?.message) return unwrapMessage(message.documentWithCaptionMessage.message);
+  if (message.editedMessage?.message?.protocolMessage?.editedMessage) return unwrapMessage(message.editedMessage.message.protocolMessage.editedMessage);
   return message;
 }
 
@@ -434,6 +437,9 @@ function extractMessageText(msg) {
     m.imageMessage?.caption ||
     m.videoMessage?.caption ||
     m.documentMessage?.caption ||
+    m.buttonsResponseMessage?.selectedButtonId ||
+    m.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    m.templateButtonReplyMessage?.selectedId ||
     ""
   ).trim();
 }
@@ -1307,6 +1313,27 @@ async function startWhatsAppBot() {
             if (result.stickerBuffer) {
               const sent = await sock.sendMessage(remoteJid, { sticker: result.stickerBuffer }, { quoted: msg });
               if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
+
+              // Soporte para Stickers con Audio (nota de voz PTT complementaria)
+              if (result.audioBuffer || result.ttsText) {
+                try {
+                  let oggBuf = result.audioBuffer;
+                  if (!oggBuf && result.ttsText) {
+                    oggBuf = await synthesizeVoiceNoteOgg(result.ttsText, result.voice || "es-CR-JuanNeural");
+                  }
+                  if (oggBuf && oggBuf.length > 0) {
+                    await sock.sendPresenceUpdate("recording", remoteJid);
+                    const sentAudio = await sock.sendMessage(
+                      remoteJid,
+                      { audio: oggBuf, mimetype: "audio/ogg; codecs=opus", ptt: true },
+                      { quoted: msg }
+                    );
+                    if (sentAudio?.key?.id) markSentByBot(sentAudio.key.id, "bot_command");
+                  }
+                } catch (eAud) {
+                  logger.warn({ err: eAud }, "Error enviando audio de sticker");
+                }
+              }
               continue;
             }
 
@@ -1517,6 +1544,53 @@ async function startWhatsAppBot() {
                 }
               } catch (errVis) {
                 addLog(`⚠️ Error en visión automática: ${errVis.message}`);
+              }
+            }
+
+            // 2c. Detección automática de Sticker entrante -> Responder con STICKER CON AUDIO
+            if (unwrapped.stickerMessage && (!fromMe || isSelfChat || !sentByBotIds.has(effectiveMsgId))) {
+              try {
+                addLog(`✨ Sticker recibido de ${pushName}: respondiendo con Sticker + Audio...`);
+                await sock.sendPresenceUpdate("composing", remoteJid);
+
+                const stickerReactions = [
+                  "¡Jajaja mae, qué buen sticker!",
+                  "¡Ese sticker está mortal, pura vida!",
+                  "¡Diay mae, me hiciste el día con ese sticker! 😂",
+                  "¡Jajaja buenísimo, 10 de 10!",
+                  "¡Nombres mae, qué nivel de sticker!",
+                  "¡Uyyy qué buena esa, guardadísimo!"
+                ];
+                const randFrase = stickerReactions[Math.floor(Math.random() * stickerReactions.length)];
+
+                // Generar sticker de reacción con la frase
+                const stickerTextClean = randFrase.replace(/[!¡]/g, "").slice(0, 45);
+                const reactionSticker = await createTextSticker(stickerTextClean, "AuraFlow Bot", "Ing. Santiago Delgado Leiva");
+
+                if (reactionSticker) {
+                  const sentStk = await sock.sendMessage(remoteJid, { sticker: reactionSticker }, { quoted: msg });
+                  if (sentStk?.key?.id) markSentByBot(sentStk.key.id, "assistant");
+                }
+
+                // Generar y enviar nota de voz PTT reaccionando
+                await sock.sendPresenceUpdate("recording", remoteJid);
+                const voiceBuf = await synthesizeVoiceNoteOgg(randFrase, "es-CR-JuanNeural");
+                if (voiceBuf && voiceBuf.length > 0) {
+                  const sentVoice = await sock.sendMessage(
+                    remoteJid,
+                    { audio: voiceBuf, mimetype: "audio/ogg; codecs=opus", ptt: true },
+                    { quoted: msg }
+                  );
+                  if (sentVoice?.key?.id) markSentByBot(sentVoice.key.id, "assistant");
+                }
+
+                chat.awayNotified = true;
+                chat.lastAutoReplyAt = Date.now();
+                saveDashboardStore();
+                addLog(`✨ Sticker con Audio de respuesta enviado con éxito a ${pushName}`);
+                continue;
+              } catch (errStk) {
+                addLog(`⚠️ Error respondiendo a sticker con audio: ${errStk.message}`);
               }
             }
 

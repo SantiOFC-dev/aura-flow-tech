@@ -211,6 +211,37 @@ def chat_gemini(user_prompt: str, system_instruction: str = "", jid: str = "", s
     if is_vps_query:
         vps_snippet = fetch_vps_context()
 
+    # 4. Contexto de Aniversario, Natacha y Racha de Amor (nuestro1410.lat)
+    aniversario_snippet = ""
+    is_aniversario_query = bool(re.search(
+        r"\b(aniversario|relaci[oó]n|cu[aá]nto llevo|cuanto llevo|novia|pareja|natacha|natachita|racha|1410|nuestro1410|enamorad[oa]|cu[aá]nto tiempo llevamos)\b",
+        user_prompt, re.IGNORECASE
+    ))
+    if is_aniversario_query:
+        try:
+            from datetime import date
+            today = date.today()
+            start_date = date(2026, 10, 14)
+            dias_racha = (today - start_date).days
+            racha_file = "/var/www/aniversario/racha.json"
+            racha_info = {}
+            if os.path.exists(racha_file):
+                with open(racha_file, "r", encoding="utf-8") as f:
+                    racha_info = json.load(f)
+            aniversario_snippet = (
+                f"Información Oficial de la Relación:\n"
+                f"- Pareja: Santiago Delgado (1.80m) y Natacha 'Natachita' (1.46m).\n"
+                f"- Fecha de inicio: 14 de octubre de 2026 (se unieron jugando Among Us para no dejarla sola).\n"
+                f"- Racha actual: Día {dias_racha} (al día de hoy {today.strftime('%d/%m/%Y')}).\n"
+                f"- Hitos: Primeras desveladas por videollamada, partidas de Roblox, salidas en Pérez Zeledón a comer rico, apoyo en sus prácticas de Fudebiol y pasión por las uñas, el sueño de la casita de Navidad y viaje a Corcovado.\n"
+                f"- Notificación diaria: 14:10 (2:10 PM) todos los días.\n"
+                f"- Misión de hoy: {racha_info.get('daily_mission', 'Hacer feliz a su pareja')}."
+                f"- Sitio web: https://nuestro1410.lat\n"
+                f"(Instrucción obligatoria: Responde directamente indicando los días exactos de racha que llevan con Natacha y la fecha de inicio, con tono cariñoso y seguro)."
+            )
+        except Exception as e:
+            aniversario_snippet = "Santiago y Natacha (Natachita) iniciaron su relación el 14 de octubre de 2026 (portal https://nuestro1410.lat)."
+
     # Recuperar turnos previos de memoria SQLite si jid está presente
     history_rows = get_conversation_history_db(jid, limit=8) if jid else []
     
@@ -233,6 +264,8 @@ def chat_gemini(user_prompt: str, system_instruction: str = "", jid: str = "", s
         effective_user_prompt += f"\n\n[💳 SALDOS BANCARIOS REALES EN VIVO (BAC Y BANCO POPULAR)]:\n{bank_snippet}\n(Responde de forma clara y ordenada con estos saldos reales de Santiago)"
     if vps_snippet:
         effective_user_prompt += f"\n\n[🖥️ TELEMETRÍA EN VIVO DEL VPS]:\n{vps_snippet}\n(Responde con el estado técnico real del servidor)"
+    if aniversario_snippet:
+        effective_user_prompt += f"\n\n[❤️ DATOS DE RELACIÓN Y ANIVERSARIO (SANTIAGO & NATACHA)]:\n{aniversario_snippet}\n"
 
     contents.append(types.Content(
         role="user",

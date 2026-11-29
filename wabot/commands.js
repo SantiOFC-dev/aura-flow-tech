@@ -975,7 +975,7 @@ const VALID_COMMANDS = new Set([
 
   // Multimedia, Stickers & Descargas
   "dl", "descargar", "video", "musica", "música", "mp3", "audio", "foto", "img", "imagen", "tiktok", "ig",
-  "sticker", "s", "steal", "stealn",
+  "sticker", "s", "steal", "stealn", "sa", "stickeraudio", "saudio", "sconaudio",
   "attp",
   "sets", "stealtext",
 
@@ -3260,6 +3260,41 @@ async function handleBotCommand(rawMessage, context = {}) {
     };
   }
 
+  // 31b. -sa (-stickeraudio, -saudio, -sconaudio) — Creador de Stickers con Audio
+  if (["sa", "stickeraudio", "saudio", "sconaudio"].includes(cmd)) {
+    const userSet = botData.sets[senderId] || { pack: "AuraFlow Bot", author: "Ing. Santiago Delgado Leiva" };
+    let customPack = userSet.pack;
+    let customAuthor = userSet.author;
+
+    let stickerText = (arg || "").trim();
+    if (stickerText.includes("|")) {
+      const p = stickerText.split("|").map((x) => x.trim());
+      stickerText = p[0];
+      if (p[1]) customPack = p[1];
+      if (p[2]) customAuthor = p[2];
+    }
+
+    if (!stickerText && context.quotedText) {
+      stickerText = context.quotedText.slice(0, 80);
+    }
+    const phraseForAudio = stickerText || "¡Pura vida mae! Aquí está tu sticker con audio.";
+
+    let stickerBuffer = null;
+    if (context.mediaBuffer) {
+      stickerBuffer = await imageToSticker(context.mediaBuffer, customPack, customAuthor, stickerText);
+    } else {
+      stickerBuffer = await createTextSticker(phraseForAudio, customPack, customAuthor);
+    }
+
+    return {
+      reply: `✨ *Sticker con Audio Generado* 🎙️\nFrase: _"${phraseForAudio}"_`,
+      stickerBuffer,
+      ttsText: phraseForAudio,
+      voice: "es-CR-JuanNeural",
+      node_badge: "STICKER CON AUDIO",
+    };
+  }
+
   // ===== EXTRAS =====
   if (["pass", "password", "clave"].includes(cmd)) {
     const len = Math.min(Math.max(parseInt(arg) || 16, 8), 64);
@@ -4987,4 +5022,6 @@ module.exports = {
   runAiHelper,
   askAgentViaGateway,
   runMemoryEngine,
+  createTextSticker,
+  imageToSticker,
 };
