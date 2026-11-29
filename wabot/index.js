@@ -3200,6 +3200,49 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (req.method === "POST" && url.pathname === "/api/chat/send-sound-sticker") {
+      const isLoopback = req.socket.remoteAddress === "127.0.0.1" || req.socket.remoteAddress === "::1" || req.socket.remoteAddress === "::ffff:127.0.0.1";
+      if (!isLoopback && !isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      const jid = String(body.jid || "50337704575165@lid").trim();
+      const videoPath = String(body.videoPath || "").trim();
+      if (!videoPath || !fs.existsSync(videoPath)) {
+        res.writeHead(400);
+        return res.end(JSON.stringify({ error: "Archivo de video no encontrado" }));
+      }
+      if (!sock || botState.status !== "connected") {
+        res.writeHead(503);
+        return res.end(JSON.stringify({ error: "WhatsApp no está conectado" }));
+      }
+      try {
+        const videoBuf = fs.readFileSync(videoPath);
+        const stickerBuf = await imageToSticker(videoBuf, body.pack || "AuraFlow Bot", body.author || "Ing. Santiago Delgado Leiva", body.text || "");
+        if (!stickerBuf) {
+          res.writeHead(500);
+          return res.end(JSON.stringify({ error: "No se pudo convertir a sticker" }));
+        }
+        let sent = null;
+        if (stickerBuf.audioBuffer) {
+          sent = await sendSoundSticker(sock, jid, stickerBuf, stickerBuf.audioBuffer);
+        }
+        if (!sent) {
+          sent = await sock.sendMessage(jid, { sticker: stickerBuf });
+          if (stickerBuf.audioBuffer) {
+            await sock.sendMessage(jid, { audio: stickerBuf.audioBuffer, mimetype: "audio/ogg; codecs=opus", ptt: true });
+          }
+        }
+        if (sent?.key?.id) markSentByBot(sent.key.id, "dashboard");
+        addLog(`🔊 Sound Sticker enviado a ${jid} desde video: ${videoPath}`);
+        res.writeHead(200);
+        return res.end(JSON.stringify({ ok: true, msgId: sent?.key?.id }));
+      } catch (err) {
+        res.writeHead(500);
+        return res.end(JSON.stringify({ error: err.message }));
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/api/chat/send-media") {
       if (!isAuthenticated(req)) {
         res.writeHead(401);
