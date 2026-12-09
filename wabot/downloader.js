@@ -4,7 +4,9 @@
  */
 const fs = require("fs");
 const path = require("path");
-const { execSync } = require("child_process");
+const { execFile } = require("child_process");
+const { promisify } = require("util");
+const execFileAsync = promisify(execFile);
 const scraper = require("ruhend-scraper");
 const sharp = require("sharp");
 
@@ -26,18 +28,38 @@ function sanitizeName(str) {
  * Si un archivo MP4 no usa códec H.264 (ej. AV1, VP9, HEVC), lo transcodifica a H.264 + AAC + faststart
  * para garantizar reproducción en iOS Safari y WhatsApp.
  */
-function ensureH264Mp4(filePath) {
+async function ensureH264Mp4(filePath) {
   if (!filePath.toLowerCase().endsWith(".mp4")) return false;
   try {
-    const vcodec = execSync(
-      `ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "${filePath}"`,
+    const { stdout } = await execFileAsync(
+      "ffprobe",
+      [
+        "-v", "error",
+        "-select_streams", "v:0",
+        "-show_entries", "stream=codec_name",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        filePath,
+      ],
       { encoding: "utf8", timeout: 15000 }
-    ).trim();
+    );
+    const vcodec = (stdout || "").trim();
     if (vcodec && vcodec !== "h264") {
       const h264Path = filePath.replace(/\.mp4$/i, "_h264.mp4");
-      execSync(
-        `ffmpeg -y -i "${filePath}" -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "${h264Path}"`,
-        { timeout: 180000, stdio: "ignore" }
+      await execFileAsync(
+        "ffmpeg",
+        [
+          "-y",
+          "-i", filePath,
+          "-c:v", "libx264",
+          "-preset", "veryfast",
+          "-crf", "23",
+          "-pix_fmt", "yuv420p",
+          "-c:a", "aac",
+          "-b:a", "128k",
+          "-movflags", "+faststart",
+          h264Path,
+        ],
+        { timeout: 180000 }
       );
       if (fs.existsSync(h264Path) && fs.statSync(h264Path).size > 2048) {
         fs.unlinkSync(filePath);
@@ -80,6 +102,29 @@ async function downloadDirectFile(url, defaultExt = "mp4", filenamePrefix = "med
   let finalExt = defaultExt.toLowerCase();
   let mime = "application/octet-stream";
 
+  // Detectar extensión real desde Content-Disposition, Content-Type o magic bytes si viene como octet-stream
+  const disp = res.headers.get("content-disposition") || "";
+  const dispMatch = disp.match(/filename[^;=\n]*=\s*["']?[^"';\n]*\.([a-z0-9]{2,5})["']?/i);
+  if (dispMatch) {
+    finalExt = dispMatch[1].toLowerCase();
+  } else if (contentType.includes("video/mp4")) {
+    finalExt = "mp4";
+  } else if (contentType.includes("image/jpeg")) {
+    finalExt = "jpg";
+  } else if (contentType.includes("image/png")) {
+    finalExt = "png";
+  } else if (contentType.includes("image/webp")) {
+    finalExt = "webp";
+  } else if (contentType.includes("audio/mpeg")) {
+    finalExt = "mp3";
+  } else if (buffer.length >= 12) {
+    if (buffer.toString("ascii", 4, 8) === "ftyp") finalExt = "mp4";
+    else if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) finalExt = "jpg";
+    else if (buffer.toString("ascii", 1, 4) === "PNG") finalExt = "png";
+    else if (buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") finalExt = "webp";
+    else if (buffer.toString("ascii", 0, 4) === "GIF8") finalExt = "gif";
+  }
+
   // Si es un SVG o formato vectorial, convertirlo a PNG estándar para compatibilidad con WhatsApp iOS/Android
   if (finalExt === "svg" || headStr.includes("<svg")) {
     try {
@@ -106,7 +151,7 @@ async function downloadDirectFile(url, defaultExt = "mp4", filenamePrefix = "med
   const filePath = path.join(MEDIA_DIR, fileName);
   fs.writeFileSync(filePath, buffer);
 
-  if (finalExt === "mp4" && ensureH264Mp4(filePath)) {
+  if (finalExt === "mp4" && (await ensureH264Mp4(filePath))) {
     const newSize = fs.statSync(filePath).size;
     buffer = newSize <= 60 * 1024 * 1024 ? fs.readFileSync(filePath) : null;
   }
@@ -124,7 +169,7 @@ async function downloadDirectFile(url, defaultExt = "mp4", filenamePrefix = "med
 /**
  * Descarga usando yt-dlp local con WARP proxy y extractor PO Token de bgutil
  */
-function downloadWithYtDlp(url, isAudio = false) {
+async function downloadWithYtDlp(url, isAudio = false) {
   const rand = Math.random().toString(36).substring(7);
   const outTemplate = path.join(MEDIA_DIR, `media_%(title).40B_${rand}.%(ext)s`);
   const args = [
@@ -136,8 +181,13 @@ function downloadWithYtDlp(url, isAudio = false) {
     "-o", outTemplate,
   ];
 
-  if (fs.existsSync("/root/media/cookies.txt")) {
-    args.push("--cookies", "/root/media/cookies.txt");
+  const cookiesPath = fs.existsSync("/root/media/cookies.txt")
+    ? "/root/media/cookies.txt"
+    : fs.existsSync("/root/cookies.txt")
+      ? "/root/cookies.txt"
+      : null;
+  if (cookiesPath) {
+    args.push("--cookies", cookiesPath);
   }
 
   if (isAudio) {
@@ -154,8 +204,9 @@ function downloadWithYtDlp(url, isAudio = false) {
 
   args.push(url);
 
-  execSync(`/usr/local/bin/yt-dlp ${args.map((a) => `"${a}"`).join(" ")}`, {
+  await execFileAsync("/usr/local/bin/yt-dlp", args, {
     timeout: 180000,
+    maxBuffer: 10 * 1024 * 1024,
   });
 
   // Buscar el archivo generado más reciente con el id único rand
@@ -165,7 +216,7 @@ function downloadWithYtDlp(url, isAudio = false) {
   let filePath = path.join(MEDIA_DIR, fileName);
 
   if (!isAudio) {
-    ensureH264Mp4(filePath);
+    await ensureH264Mp4(filePath);
   }
 
   const stat = fs.statSync(filePath);
@@ -192,11 +243,11 @@ function downloadWithYtDlp(url, isAudio = false) {
 /**
  * Descarga usando gallery-dl para fotos / galerías
  */
-function downloadWithGalleryDl(url) {
+async function downloadWithGalleryDl(url) {
   const rand = Math.random().toString(36).substring(7);
   const destDir = path.join(MEDIA_DIR, `g_${rand}`);
   fs.mkdirSync(destDir, { recursive: true });
-  execSync(`gallery-dl -d "${destDir}" "${url}" 2>/dev/null`, { timeout: 60000 });
+  await execFileAsync("gallery-dl", ["-d", destDir, url], { timeout: 60000 });
 
   function findFiles(dir) {
     let results = [];
@@ -219,9 +270,10 @@ function downloadWithGalleryDl(url) {
 
   if (fileName.toLowerCase().endsWith(".svg") || buffer.toString("utf8", 0, 100).includes("<svg")) {
     try {
-      execSync(`node -e 'const sharp=require("sharp"); sharp(process.argv[1]).png().toFile(process.argv[2])' "${first}" "${targetPath.replace(/\.svg$/i, ".png")}"`);
+      const pngPath = targetPath.replace(/\.svg$/i, ".png");
+      await sharp(first).png().toFile(pngPath);
       fileName = fileName.replace(/\.svg$/i, ".png");
-      targetPath = targetPath.replace(/\.svg$/i, ".png");
+      targetPath = pngPath;
       buffer = fs.readFileSync(targetPath);
       mime = "image/png";
     } catch (e) {
@@ -267,7 +319,7 @@ async function downloadMedia(rawUrl, mode = "auto") {
       };
     }
     try {
-      const gdl = downloadWithGalleryDl(url);
+      const gdl = await downloadWithGalleryDl(url);
       return {
         type: "image",
         title: "📸 Imagen HD",
@@ -317,21 +369,30 @@ async function downloadMedia(rawUrl, mode = "auto") {
 
   // 4. Instagram
   if (/instagram\.com/i.test(lowerUrl)) {
+    let ig = null;
     try {
-      const ig = (await scraper.igdl(url)) || (await scraper.igdl2(url));
-      if (ig && ig.data && ig.data.length > 0) {
+      ig = await scraper.igdl2(url);
+    } catch (e) {}
+    if (!ig || !ig.data || ig.data.length === 0) {
+      try {
+        ig = await scraper.igdl(url);
+      } catch (e) {}
+    }
+    if (ig && ig.data && ig.data.length > 0) {
+      try {
         const item = ig.data[0];
         const mediaUrl = item.url || item;
-        const isVid = item.type === "video" || /\.mp4/i.test(mediaUrl);
+        const isVid = item.type === "video" || /\.mp4/i.test(mediaUrl) || /\/(reel|reels|tv)\//i.test(lowerUrl);
         const direct = await downloadDirectFile(mediaUrl, isVid ? "mp4" : "jpg", "instagram");
+        const actualIsVid = direct.mimetype?.startsWith("video/") || /\.mp4$/i.test(direct.fileName || "");
         return {
-          type: isVid ? "video" : "image",
-          title: "📸 Instagram Media HD",
-          mimetype: isVid ? "video/mp4" : "image/jpeg",
+          type: actualIsVid ? "video" : "image",
+          title: actualIsVid ? "🎬 Instagram Reel / Video HD" : "📸 Instagram Media HD",
+          mimetype: direct.mimetype || (actualIsVid ? "video/mp4" : "image/jpeg"),
           ...direct,
         };
-      }
-    } catch (e) {}
+      } catch (e) {}
+    }
   }
 
   // 5. Facebook
@@ -354,7 +415,7 @@ async function downloadMedia(rawUrl, mode = "auto") {
   // 6. YouTube (Música / Video)
   if (/youtube\.com|youtu\.be/i.test(lowerUrl)) {
     const isAudioMode = mode === "audio" || mode === "musica" || mode === "mp3";
-    const ytRes = downloadWithYtDlp(url, isAudioMode);
+    const ytRes = await downloadWithYtDlp(url, isAudioMode);
     return {
       type: isAudioMode ? "audio" : "video",
       title: isAudioMode ? "🎵 Pista de Audio de YouTube" : "🎬 Video de YouTube HD (720p H.264)",
@@ -366,7 +427,7 @@ async function downloadMedia(rawUrl, mode = "auto") {
   // 7. Plataformas generales soportadas por yt-dlp (X/Twitter, SoundCloud, Pinterest, Vimeo, etc.)
   try {
     const isAudioMode = mode === "audio" || mode === "musica" || mode === "mp3";
-    const ytRes = downloadWithYtDlp(url, isAudioMode);
+    const ytRes = await downloadWithYtDlp(url, isAudioMode);
     return {
       type: isAudioMode ? "audio" : "video",
       title: isAudioMode ? "🎵 Pista de Audio Extraída" : "🎬 Video Descargado HD",

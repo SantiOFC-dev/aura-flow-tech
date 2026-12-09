@@ -22,7 +22,7 @@ from google.genai import types
 import pypdf
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-CANDIDATE_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+CANDIDATE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-lite-latest"]
 DB_PATH = os.environ.get("DB_PATH", "/root/aura-flow-tech/backend/aura_flow.db")
 
 DEFAULT_AI_SYSTEM_INSTRUCTION = (

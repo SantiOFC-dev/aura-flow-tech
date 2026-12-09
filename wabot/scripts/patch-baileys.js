@@ -19,10 +19,13 @@ if (!fs.existsSync(BAILEYS_DIR)) {
 
 console.log('[patch-baileys] Checking and applying WhatsApp 26.46.74 patches to Baileys...');
 
-// 1. Patch WAProto/index.js
+// 1. Patch WAProto/index.js (only needed on Baileys < 7.2 where protococktail is not used)
 const waProtoPath = path.join(BAILEYS_DIR, 'WAProto', 'index.js');
 if (fs.existsSync(waProtoPath)) {
   let content = fs.readFileSync(waProtoPath, 'utf8');
+  if (content.includes("from 'protococktail'") || content.includes('from "protococktail"')) {
+    console.log('[patch-baileys] Baileys uses protococktail (native audioStickerMessage & StickerMessage fields 24-26), skipping WAProto patch');
+  } else {
   let changed = false;
 
   // Add Message.prototype.soundStickerMessage
@@ -76,46 +79,80 @@ if (fs.existsSync(waProtoPath)) {
   } else {
     console.log('[patch-baileys] WAProto/index.js already up-to-date');
   }
+  }
 }
 
 // 2. Patch messages-send.js for mediatype="sticker"
 const msgSendPath = path.join(BAILEYS_DIR, 'lib', 'Socket', 'messages-send.js');
 if (fs.existsSync(msgSendPath)) {
   let content = fs.readFileSync(msgSendPath, 'utf8');
-  if (content.includes('else if (message.stickerMessage) {') && !content.includes('soundStickerMessage')) {
+  if (content.includes('else if (message.stickerMessage || message.soundStickerMessage) {')) {
     content = content.replace(
-      'else if (message.stickerMessage) {',
-      'else if (message.stickerMessage || message.soundStickerMessage) {'
+      'else if (message.stickerMessage || message.soundStickerMessage) {',
+      'else if (message.stickerMessage || message.audioStickerMessage || message.soundStickerMessage) {'
     );
     fs.writeFileSync(msgSendPath, content);
-    console.log('[patch-baileys] Patched messages-send.js for soundStickerMessage media routing');
+    console.log('[patch-baileys] Updated messages-send.js for audioStickerMessage media routing');
+  } else if (content.includes('else if (message.stickerMessage) {') && !content.includes('audioStickerMessage')) {
+    content = content.replace(
+      'else if (message.stickerMessage) {',
+      'else if (message.stickerMessage || message.audioStickerMessage || message.soundStickerMessage) {'
+    );
+    fs.writeFileSync(msgSendPath, content);
+    console.log('[patch-baileys] Patched messages-send.js for audioStickerMessage media routing');
   } else {
     console.log('[patch-baileys] messages-send.js already up-to-date');
   }
 }
 
-// 3. Patch Defaults/index.js and Utils/generics.js for revision bump
+// 3. Patch Defaults/index.js and Utils/generics.js for revision floor (never downgrade newer revisions)
+const MIN_WA_REVISION = 1056515963;
 const defPath = path.join(BAILEYS_DIR, 'lib', 'Defaults', 'index.js');
 if (fs.existsSync(defPath)) {
   let content = fs.readFileSync(defPath, 'utf8');
-  if (!content.includes('1056491763')) {
-    content = content.replace(/const version = \[2, 3000, \d+\];/, 'const version = [2, 3000, 1056491763];');
+  const m = content.match(/const version = \[2, 3000, (\d+)\];/);
+  if (m && Number(m[1]) < MIN_WA_REVISION) {
+    content = content.replace(/const version = \[2, 3000, \d+\];/, `const version = [2, 3000, ${MIN_WA_REVISION}];`);
     fs.writeFileSync(defPath, content);
-    console.log('[patch-baileys] Patched Defaults/index.js with revision 2.3000.1056491763');
+    console.log(`[patch-baileys] Patched Defaults/index.js with revision 2.3000.${MIN_WA_REVISION}`);
   } else {
-    console.log('[patch-baileys] Defaults/index.js revision already 2.3000.1056491763');
+    console.log(`[patch-baileys] Defaults/index.js revision already >= 2.3000.${MIN_WA_REVISION}`);
   }
 }
 
 const genPath = path.join(BAILEYS_DIR, 'lib', 'Utils', 'generics.js');
 if (fs.existsSync(genPath)) {
   let content = fs.readFileSync(genPath, 'utf8');
-  if (!content.includes('1056491763')) {
-    content = content.replace(/const baileysVersion = \[2, 3000, \d+\];/, 'const baileysVersion = [2, 3000, 1056491763];');
+  const m = content.match(/const baileysVersion = \[2, 3000, (\d+)\];/);
+  if (m && Number(m[1]) < MIN_WA_REVISION) {
+    content = content.replace(/const baileysVersion = \[2, 3000, \d+\];/, `const baileysVersion = [2, 3000, ${MIN_WA_REVISION}];`);
     fs.writeFileSync(genPath, content);
-    console.log('[patch-baileys] Patched Utils/generics.js with revision 2.3000.1056491763');
+    console.log(`[patch-baileys] Patched Utils/generics.js with revision 2.3000.${MIN_WA_REVISION}`);
   } else {
-    console.log('[patch-baileys] Utils/generics.js revision already 2.3000.1056491763');
+    console.log(`[patch-baileys] Utils/generics.js revision already >= 2.3000.${MIN_WA_REVISION}`);
+  }
+}
+
+// 4. Patch messages.js for audioStickerMessage future proof unpacking
+const msgsPath = path.join(BAILEYS_DIR, 'lib', 'Utils', 'messages.js');
+if (fs.existsSync(msgsPath)) {
+  let content = fs.readFileSync(msgsPath, 'utf8');
+  if (content.includes('message?.soundStickerMessage);') && !content.includes('message?.audioStickerMessage')) {
+    content = content.replace(
+      'message?.soundStickerMessage);',
+      'message?.audioStickerMessage ||\n            message?.soundStickerMessage);'
+    );
+    fs.writeFileSync(msgsPath, content);
+    console.log('[patch-baileys] Updated messages.js for audioStickerMessage future proof unpacking');
+  } else if (content.includes('message?.groupStatusMessageV2);') && !content.includes('message?.audioStickerMessage')) {
+    content = content.replace(
+      'message?.groupStatusMessageV2);',
+      'message?.groupStatusMessageV2 ||\n            message?.audioStickerMessage ||\n            message?.soundStickerMessage);'
+    );
+    fs.writeFileSync(msgsPath, content);
+    console.log('[patch-baileys] Patched messages.js for audioStickerMessage future proof unpacking');
+  } else {
+    console.log('[patch-baileys] messages.js already up-to-date');
   }
 }
 

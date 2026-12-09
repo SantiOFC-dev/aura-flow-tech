@@ -13,9 +13,11 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   downloadMediaMessage,
   prepareWAMessageMedia,
   generateMessageIDV2,
+  generateWAMessageFromContent,
   proto,
   Browsers,
 } = require("@whiskeysockets/baileys");
@@ -23,9 +25,17 @@ const {
 const { MENU_TEXT, VALID_COMMANDS, AI_COMMAND_CATALOG, inferCommandIntent, handleBotCommand, loadBotData, saveBotData, runAiHelper, runMemoryEngine, createTextSticker, imageToSticker } = require("./commands");
 
 // Gateway unificado: agentes OpenClaw vía Framework (8200) con respaldo directo a 8095
+function getAuraAdminSecret() {
+  try {
+    return fs.readFileSync("/root/.aura-admin-secret", "utf8").trim();
+  } catch (_) {
+    return "";
+  }
+}
+
 async function agentFetch(opts = {}) {
   try {
-    const r = await fetch("http://127.0.0.1:8200/api/agent", { ...opts, signal: AbortSignal.timeout(40000) });
+    const r = await fetch("http://127.0.0.1:8200/api/agent", { ...opts, signal: AbortSignal.timeout(95000) });
     if (r.ok) return r;
   } catch (e) {}
   return fetch("http://127.0.0.1:8095/api/chat", opts);
@@ -422,6 +432,7 @@ function isOwnerCurrentlyAway(chatObj = null) {
 function unwrapMessage(message) {
   if (!message) return null;
   if (message.deviceSentMessage?.message) return unwrapMessage(message.deviceSentMessage.message);
+  if (message.audioStickerMessage?.message) return unwrapMessage(message.audioStickerMessage.message);
   if (message.soundStickerMessage?.message) return unwrapMessage(message.soundStickerMessage.message);
   if (message.associatedChildMessage?.message) return unwrapMessage(message.associatedChildMessage.message);
   if (message.ephemeralMessage?.message) return unwrapMessage(message.ephemeralMessage.message);
@@ -644,9 +655,11 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
     const soundSticker = proto.Message.StickerMessage.create({
       ...stickerMedia.stickerMessage,
       isAnimated,
-      soundEffectType: 0,
-      emoji: "🎵",
-      audio: proto.Message.AudioMessage.create(audioMsgObj),
+      height: 512,
+      width: 512,
+      premium: 0,
+      emojis: "🎵",
+      audioMessage: proto.Message.AudioMessage.create(audioMsgObj),
     });
 
     if (quotedMsg) {
@@ -657,23 +670,33 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
       });
     }
 
+    const msgSecret = crypto.randomBytes(32);
     const soundStickerMsg = proto.Message.create({
-      soundStickerMessage: proto.Message.FutureProofMessage.create({
+      stickerMessage: soundSticker,
+      audioStickerMessage: proto.Message.FutureProofMessage.create({
         message: proto.Message.create({
           stickerMessage: soundSticker,
         }),
       }),
+      messageContextInfo: proto.MessageContextInfo.create({
+        messageSecret: msgSecret,
+      }),
     });
 
     const msgId = generateMessageIDV2(sock.user?.id);
-    await sock.relayMessage(jid, soundStickerMsg, {
+    const fullMsg = generateWAMessageFromContent(jid, soundStickerMsg, {
+      userJid: sock.user?.id,
+      messageId: msgId,
+    });
+
+    await sock.relayMessage(jid, fullMsg.message, {
       messageId: msgId,
       additionalAttributes: {
         mediatype: "sticker",
       },
       useCachedGroupMetadata: true,
     });
-    return { key: { id: msgId, remoteJid: jid } };
+    return fullMsg;
   } catch (err) {
     addLog(`⚠️ Error enviando Sound Sticker nativo: ${err.message}`);
     return null;
@@ -1179,13 +1202,19 @@ async function handleAssistantWhatsAppCommand(cmd, arg) {
 async function startWhatsAppBot() {
   try {
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-    let version = [2, 3000, 1056491763];
+    let version = [2, 3000, 1056515963];
     try {
-      const latest = await fetchLatestBaileysVersion();
-      if (latest?.version && (latest.version[2] || 0) > version[2]) {
-        version = latest.version;
+      const latestWa = await fetchLatestWaWebVersion();
+      if (latestWa?.version) {
+        version = latestWa.version;
+        addLog(`🌐 Versión activa de WhatsApp Web obtenida en vivo: v${version.join(".")}`);
       }
-    } catch (e) {}
+    } catch (e) {
+      try {
+        const latestB = await fetchLatestBaileysVersion();
+        if (latestB?.version) version = latestB.version;
+      } catch (e2) {}
+    }
 
     const logger = pino({ level: "silent" });
     sock = makeWASocket({
@@ -1222,7 +1251,7 @@ async function startWhatsAppBot() {
           name: sock.user?.name || "AuraFlow Bot",
           jid: userJid,
         };
-        addLog(`✅ AuraFlow Bot CONECTADO en WhatsApp: +${cleanNum} (${botState.connectedUser.name})`);
+        addLog(`✅ AuraFlow Bot CONECTADO en WhatsApp: +${cleanNum} (${botState.connectedUser.name}) [WA Web v${version.join(".")}]`);
       }
 
       if (connection === "close") {
@@ -1237,6 +1266,9 @@ async function startWhatsAppBot() {
         }
         botState.status = "reconnecting";
         botState.connectedUser = null;
+        botState.qrRaw = null;
+        botState.qrDataUrl = null;
+        botState.pairingCode = null;
         setTimeout(() => startWhatsAppBot(), 2500);
       }
     });
@@ -1299,6 +1331,10 @@ async function startWhatsAppBot() {
             store.assistant.lastOwnerActivityAt = Date.now();
             chat.lastOwnerReplyAt = Date.now();
             chat.awayNotified = false;
+            if (chat.pulsoPrayerActive) {
+              chat.pulsoPrayerActive = false;
+              saveDashboardStore();
+            }
           }
 
           const msgTimestamp = msg.messageTimestamp
@@ -1333,6 +1369,30 @@ async function startWhatsAppBot() {
 
           // Only trigger commands or auto-replies on real-time "notify" events
           if (type !== "notify") continue;
+
+          // Detectar mensajes provenientes del botón "Oración Urgente" de pulsodefe.org
+          const isPulsoPrayerTrigger = Boolean(
+            !chat.isGroup &&
+            text &&
+            /evangelista santiago.*oraci[oó]n urgente|apoyo en oraci[oó]n urgente/i.test(text)
+          );
+          if (!fromMe && isPulsoPrayerTrigger) {
+            chat.pulsoPrayerActive = true;
+            chat.pulsoPrayerStartedAt = Date.now();
+            saveDashboardStore();
+            addLog(`🙏 Solicitud de Oración Urgente (Pulso de Fe) detectada de ${pushName} (${senderPhone})`);
+          }
+          const isPulsoPrayerChat = Boolean(
+            (!fromMe && chat.pulsoPrayerActive && !chat.muteAssistant) ||
+            (isSelfChat && isPulsoPrayerTrigger)
+          );
+
+          // Keep this bot in receive-only mode for other people. Owner-sent commands
+          // (fromMe) and Pulso de Fe prayer-button chats still trigger an automatic reply.
+          if (!fromMe && !isPulsoPrayerChat) {
+            addLog(`🔕 Mensaje recibido sin respuesta automática: ${chat.name}`);
+            continue;
+          }
 
           const userBlocked = !fromMe && isUserBlocked(remoteJid, senderJid, senderPhone);
           if (userBlocked) {
@@ -1372,7 +1432,8 @@ async function startWhatsAppBot() {
                 if (Date.now() - cached.timestamp < 180000) { // 3 minutos de vigencia
                   mediaBuffer = cached.buffer;
                   imageBuffer = cached.buffer;
-                  addLog(`✨ Usando última imagen recibida en el chat para -${cmdWord}`);
+                  videoBuffer = cached.buffer;
+                  addLog(`✨ Usando última imagen/video recibido en el chat para -${cmdWord}`);
                 }
               }
             }
@@ -1515,32 +1576,39 @@ async function startWhatsAppBot() {
             if (result.stickerBuffer) {
               const isAnimStk = Boolean(result.stickerBuffer && (result.stickerBuffer.includes(Buffer.from("ANIM")) || result.stickerBuffer.includes(Buffer.from("ANMF"))));
 
-              // Si tiene texto para TTS pero no buffer, sintetizarlo
-              if (!result.audioBuffer && result.ttsText) {
-                try {
-                  result.audioBuffer = await synthesizeVoiceNoteOgg(result.ttsText, result.voice || "es-CR-JuanNeural");
-                } catch (eTts) {}
-              }
-
-              // 1. Envío prioritario como SOUND STICKER NATIVO CON BOCINA 🔊 (audio incrustado en el sticker)
+              let soundStickerSent = false;
               if (result.audioBuffer && result.audioBuffer.length > 0) {
                 try {
-                  addLog(`🔊 Enviando Sound Sticker nativo (con bocina) para ${pushName}...`);
-                  const sentNative = await sendSoundSticker(sock, remoteJid, result.stickerBuffer, result.audioBuffer, msg);
-                  if (sentNative?.key?.id) {
-                    markSentByBot(sentNative.key.id, "bot_command");
-                    addLog(`🔊 Sound Sticker con bocina enviado exitosamente a ${pushName}`);
-                    continue;
+                  const snd = await sendSoundSticker(sock, remoteJid, result.stickerBuffer, result.audioBuffer, msg);
+                  if (snd?.key?.id) {
+                    markSentByBot(snd.key.id, "bot_command");
+                    addLog(`🔊 Sound Sticker con audio nativo entregado a ${pushName}`);
+                    soundStickerSent = true;
                   }
-                } catch (eNative) {
-                  addLog(`⚠️ Falló Sound Sticker nativo, usando envío estándar: ${eNative.message}`);
+                } catch (eSnd) {
+                  addLog(`⚠️ Fallback de Sound Sticker: ${eSnd.message}`);
                 }
               }
 
-              // 2. Si no tiene audio o falló el envío con bocina, enviar sticker normal
-              const sent = await sock.sendMessage(remoteJid, { sticker: result.stickerBuffer, isAnimated: isAnimStk }, { quoted: msg });
-              if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
-              addLog(`✨ Sticker ${isAnimStk ? "animado de video" : "estático"} entregado a ${pushName}`);
+              if (!soundStickerSent) {
+                // Envío estándar como sticker animado
+                const sent = await sock.sendMessage(remoteJid, { sticker: result.stickerBuffer, isAnimated: isAnimStk }, { quoted: msg });
+                if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
+                addLog(`✨ Sticker ${isAnimStk ? "animado de video" : "estático"} entregado a ${pushName}`);
+
+                // Si el usuario usó explícitamente comando de sticker con audio separado (-sa, -stickeraudio, etc.) y hay audio disponible
+                if (result.audioBuffer && result.audioBuffer.length > 0 && (cmdWord === "sa" || cmdWord === "saudio" || cmdWord === "stickeraudio")) {
+                  try {
+                    const sentVoice = await sock.sendMessage(
+                      remoteJid,
+                      { audio: result.audioBuffer, mimetype: "audio/ogg; codecs=opus", ptt: true },
+                      { quoted: msg }
+                    );
+                    if (sentVoice?.key?.id) markSentByBot(sentVoice.key.id, "bot_command");
+                    addLog(`🔊 Audio complementario entregado a ${pushName}`);
+                  } catch (eAud) {}
+                }
+              }
               continue;
             }
 
@@ -1685,7 +1753,9 @@ async function startWhatsAppBot() {
             Boolean(msgContextInfo?.quotedMessage && (sentByBotIds.has(msgContextInfo.stanzaId) || (fromMe && isSelfChat)))
           );
 
-          const shouldHandleAi = isSelfChat
+          const shouldHandleAi = isPulsoPrayerChat
+            ? !botKind && !unwrapped.reactionMessage
+            : isSelfChat
             ? !botKind && !unwrapped.reactionMessage
             : (
                 !fromMe &&
@@ -2097,10 +2167,19 @@ async function startWhatsAppBot() {
                 }
 
                 if (!repliedWithAi) {
-                const activePersonality =
-                  (store.assistant.personalityPrompt && store.assistant.personalityPrompt.trim()) ||
-                  PERSONALITY_PRESETS[store.assistant.personalityPreset]?.prompt ||
-                  PERSONALITY_PRESETS.natural_cr.prompt;
+                const PULSO_PRAYER_PERSONALITY =
+                  "Eres el Evangelista Santiago Delgado del ministerio cristiano Pulso de Fe (https://pulsodefe.org) en Costa Rica. " +
+                  "La persona te escribió desde el botón de 'Oración Urgente' de la página web buscando apoyo espiritual y oración. " +
+                  "Responde en primera persona como Santiago, con un tono pastoral, cálido, empático, cercano y lleno de fe en español natural (sin sonar robótico ni corporativo). " +
+                  "Jamás digas que eres una IA o un bot, ni menciones empresas, tecnología, programación, facturación o enlaces de citas comerciales. " +
+                  "Si apenas te está saludando o pidiendo oración sin dar detalles, dale una bienvenida afectuosa con la paz de Dios, dile que estás aquí para orar con ella/él y pídele que te cuente su petición específica. " +
+                  "Si ya te contó su situación, ora brevemente por esa necesidad con fe, compártele una promesa bíblica corta y reconfortante (RVR1960), y mantén tus mensajes concisos y humanos para WhatsApp.";
+
+                const activePersonality = isPulsoPrayerChat
+                  ? PULSO_PRAYER_PERSONALITY
+                  : (store.assistant.personalityPrompt && store.assistant.personalityPrompt.trim()) ||
+                    PERSONALITY_PRESETS[store.assistant.personalityPreset]?.prompt ||
+                    PERSONALITY_PRESETS.natural_cr.prompt;
 
                 const lowerText = (incomingText || "").toLowerCase();
 
@@ -2178,8 +2257,12 @@ async function startWhatsAppBot() {
                 const isSantiagoMode = store.assistant.personalityPreset === "santiago" || store.assistant.personalityPreset === "santiago_personal";
                 const assistantDisplayName = isSantiagoMode ? "Santiago Delgado" : "Gemini AI";
 
-                const aiPrompt = isSelfChat
-                  ? `[Mensaje de Santiago (Propietario / Admin)]: "${incomingText}". Responde siguiendo tu personalidad activa. Si pide ejecutar una herramienta del bot, responde SOLO con [RUN_CMD: -comando argumentos] usando: ${AI_COMMAND_CATALOG}`
+                const isAdminOwner = Boolean(
+                  isSelfChat || (!fromMe && senderPhone && senderPhone.replace(/\D/g, "").endsWith("89418680"))
+                );
+
+                const aiPrompt = isAdminOwner
+                  ? `[Mensaje de Santiago (Propietario / Admin VPS)]: "${incomingText}"`
                   : isSantiagoMode
                     ? `${historySnippet}${bookingInstruction}[Mensaje de ${pushName}]: "${incomingText}". Responde tú mismo como Santiago Delgado en primera persona. Tu tono es 100% humano, costarricense, natural, directo y auténtico. Jamás digas que eres una IA.`
                     : isAudioMsg
@@ -2187,12 +2270,14 @@ async function startWhatsAppBot() {
                       : `${historySnippet}${bookingInstruction}[Mensaje de ${pushName}]: "${incomingText}". Responde de forma cordial, fluida, breve y natural en español costarricense, siguiendo exactamente el hilo de la conversación.`;
 
                 // Si la personalidad activa es Santiago, Gemini o ChatGPT (o consulta conversacional general)
-                const isUniversalAi = store.assistant.personalityPreset === "gemini" ||
+                // Si es el propietario (Admin VPS), saltamos runAiHelper para ir directo al Framework con herramientas root
+                const isUniversalAi = isPulsoPrayerChat || (!isAdminOwner && (
+                                      store.assistant.personalityPreset === "gemini" ||
                                       store.assistant.personalityPreset === "chatgpt" ||
                                       store.assistant.personalityPreset === "santiago" ||
                                       store.assistant.personalityPreset === "santiago_personal" ||
                                       store.assistant.personalityPreset === "custom" ||
-                                      targetAgentSlug === "aura-director";
+                                      targetAgentSlug === "aura-director"));
 
                 if (isUniversalAi) {
                   addLog(`✨ Procesando consulta como [${assistantDisplayName}] para ${pushName}...`);
@@ -2292,16 +2377,19 @@ async function startWhatsAppBot() {
                 if (!repliedWithAi) {
                   addLog(`🧠 Enrutando consulta a [${agentNameTag} (${targetAgentSlug})] para ${pushName}`);
 
+                  const adminSecret = isAdminOwner ? getAuraAdminSecret() : "";
                   const aiRes = await agentFetch({
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                       agent_slug: targetAgentSlug,
                       message: aiPrompt,
-                      system_prompt: activePersonality,
+                      system_prompt: isAdminOwner ? "" : activePersonality,
                       session_id: `wa-${senderPhone || remoteJid}`,
+                      is_admin: Boolean(isAdminOwner && adminSecret),
+                      admin_secret: adminSecret || undefined,
                     }),
-                    signal: AbortSignal.timeout(35000),
+                    signal: AbortSignal.timeout(95000),
                   });
 
                 if (aiRes.ok) {
@@ -2682,6 +2770,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
 
   if (req.method === "GET" && url.pathname === "/status") {
+    if (!isAuthenticated(req)) {
+      res.writeHead(401);
+      return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+    }
     res.writeHead(200);
     return res.end(
       JSON.stringify({
@@ -2756,6 +2848,8 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         status: botState.status,
         qrDataUrl: botState.qrDataUrl,
+        pairingCode: botState.pairingCode,
+        pairingPhone: botState.pairingPhone,
         connectedUser: botState.connectedUser,
         commandsExecuted: botState.commandsExecuted,
         adminEmail: ALLOWED_ADMIN_EMAIL,
@@ -2854,7 +2948,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/ecosystem/health") {
     const list = [
       { id: "landing", name: "Landing Principal", domain: "auraflowtech.lat", url: "http://127.0.0.1:8000" },
-      { id: "wabot", name: "WhatsApp IA Bot", domain: "bot.auraflowtech.lat", url: "http://127.0.0.1:8001/status" },
+      { id: "wabot", name: "WhatsApp IA Bot", domain: "bot.auraflowtech.lat", url: "http://127.0.0.1:8001/health" },
       { id: "app", name: "App SaaS Portal", domain: "app.auraflowtech.lat", url: "http://127.0.0.1:3055" },
       { id: "pos", name: "Adaptive POS & Factura", domain: "pos.auraflowtech.lat", url: "http://127.0.0.1:3030" },
       { id: "factura", name: "Facturador v4.4", domain: "factura.auraflowtech.lat", url: "http://127.0.0.1:3095" },
@@ -3349,6 +3443,41 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (req.method === "POST" && url.pathname === "/api/group/join-invite") {
+      const isLoopback = req.socket.remoteAddress === "127.0.0.1" || req.socket.remoteAddress === "::1" || req.socket.remoteAddress === "::ffff:127.0.0.1";
+      if (!isLoopback && !isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      const rawInvite = String(body.invite || "").trim();
+      const match = rawInvite.match(/(?:chat\.whatsapp\.com\/)?([A-Za-z0-9]{15,30})/);
+      const code = match ? match[1] : "";
+      if (!code) {
+        res.writeHead(400);
+        return res.end(JSON.stringify({ error: "Código de invitación inválido" }));
+      }
+      if (!sock || botState.status !== "connected") {
+        res.writeHead(503);
+        return res.end(JSON.stringify({ error: "WhatsApp no está conectado" }));
+      }
+      try {
+        const info = await sock.groupGetInviteInfo(code);
+        let joinedJid = info?.id || null;
+        try {
+          const accepted = await sock.groupAcceptInvite(code);
+          if (accepted) joinedJid = accepted;
+        } catch (_) {
+          // Puede fallar si ya es miembro; info.id ya tiene el JID del grupo
+        }
+        res.writeHead(200);
+        return res.end(JSON.stringify({ ok: true, jid: joinedJid, subject: info?.subject || null }));
+      } catch (err) {
+        res.writeHead(500);
+        return res.end(JSON.stringify({ error: err.message }));
+      }
+    }
+
+
     if (req.method === "POST" && url.pathname === "/api/chat/send-sound-sticker") {
       const isLoopback = req.socket.remoteAddress === "127.0.0.1" || req.socket.remoteAddress === "::1" || req.socket.remoteAddress === "::ffff:127.0.0.1";
       if (!isLoopback && !isAuthenticated(req)) {
@@ -3372,18 +3501,19 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(500);
           return res.end(JSON.stringify({ error: "No se pudo convertir a sticker" }));
         }
+        const isAnim = Boolean(stickerBuf && (stickerBuf.includes(Buffer.from("ANIM")) || stickerBuf.includes(Buffer.from("ANMF"))));
         let sent = null;
-        if (stickerBuf.audioBuffer) {
-          sent = await sendSoundSticker(sock, jid, stickerBuf, stickerBuf.audioBuffer);
+        if (stickerBuf.audioBuffer && stickerBuf.audioBuffer.length > 0) {
+          try {
+            sent = await sendSoundSticker(sock, jid, stickerBuf, stickerBuf.audioBuffer);
+            if (sent?.key?.id) addLog(`🔊 Sound Sticker con audio nativo entregado a ${jid} desde video: ${videoPath}`);
+          } catch (eSnd) {}
         }
-        if (!sent) {
-          sent = await sock.sendMessage(jid, { sticker: stickerBuf });
-          if (stickerBuf.audioBuffer) {
-            await sock.sendMessage(jid, { audio: stickerBuf.audioBuffer, mimetype: "audio/ogg; codecs=opus", ptt: true });
-          }
+        if (!sent?.key?.id) {
+          sent = await sock.sendMessage(jid, { sticker: stickerBuf, isAnimated: isAnim });
+          addLog(`✨ Sticker animado entregado a ${jid} desde video: ${videoPath}`);
         }
         if (sent?.key?.id) markSentByBot(sent.key.id, "dashboard");
-        addLog(`🔊 Sound Sticker enviado a ${jid} desde video: ${videoPath}`);
         res.writeHead(200);
         return res.end(JSON.stringify({ ok: true, msgId: sent?.key?.id }));
       } catch (err) {
@@ -3391,6 +3521,7 @@ const server = http.createServer(async (req, res) => {
         return res.end(JSON.stringify({ error: err.message }));
       }
     }
+
 
     if (req.method === "POST" && url.pathname === "/api/chat/send-media") {
       if (!isAuthenticated(req)) {
@@ -3460,6 +3591,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+
     if (req.method === "POST" && url.pathname === "/api/chat/transcribe-audio") {
       if (!isAuthenticated(req)) {
         res.writeHead(401);
@@ -3498,22 +3630,26 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    if (req.method === "POST" && url.pathname === "/pair") {
+    if (req.method === "POST" && (url.pathname === "/pair" || url.pathname === "/api/pair")) {
+      if (!isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
       const phone = String(body.phone || "50689418680").replace(/\D/g, "");
       if (!phone || phone.length < 8) {
         res.writeHead(400);
         return res.end(JSON.stringify({ error: "Número de teléfono inválido. Usa formato 50689418680." }));
       }
       try {
-        if (!sock) {
+        if (!sock || botState.status !== "qr_ready") {
           res.writeHead(503);
-          return res.end(JSON.stringify({ error: "El socket de WhatsApp aún se está iniciando." }));
+          return res.end(JSON.stringify({ error: "WhatsApp aún no está listo para generar un código. Espera a que aparezca el QR." }));
         }
         botState.pairingPhone = phone;
         const code = await sock.requestPairingCode(phone);
         const formattedCode = code?.match(/.{1,4}/g)?.join("-") || code;
         botState.pairingCode = formattedCode;
-        addLog(`🔑 Código de vinculación generado para +${phone}: ${formattedCode}`);
+        addLog(`🔑 Nuevo código de vinculación generado para +${phone}.`);
         res.writeHead(200);
         return res.end(
           JSON.stringify({
@@ -3550,6 +3686,7 @@ const server = http.createServer(async (req, res) => {
         return res.end(JSON.stringify({ error: err.message }));
       }
     }
+
 
     if (req.method === "POST" && url.pathname === "/command") {
       const message = String(body.message || "-menu").trim();
@@ -3606,6 +3743,7 @@ const server = http.createServer(async (req, res) => {
         return res.end(JSON.stringify({ error: err.message }));
       }
     }
+
 
     if (req.method === "POST" && url.pathname === "/api/db/items") {
       if (!isAuthenticated(req)) {
@@ -3804,17 +3942,7 @@ setInterval(async () => {
       for (const [ip, count] of Object.entries(counts)) {
         if (count >= 10 && !ufwStatus.includes(ip)) {
           execSync(`ufw insert 1 deny from ${ip} to any comment 'Sentinel Auto-Ban'`, { timeout: 4000 });
-          addLog(`🛡️ [Sentinel Watchdog] IP agresora ${ip} (${count} intentos) bloqueada en UFW`);
-          const alertMsg =
-            `🛡️ *AURA SENTINEL VPS — ATAQUE MITIGADO* 🛡️\n\n` +
-            `Se neutralizó intento de fuerza bruta SSH persistente:\n` +
-            `• *IP Agresora:* \`${ip}\`\n` +
-            `• *Intentos fallidos hoy:* ${count}\n` +
-            `• *Acción ejecutada:* 🚫 *Bloqueada automáticamente en UFW (Regla 1)*\n` +
-            `• *Hora:* ${nowCr}\n\n` +
-            `El puerto SSH está protegido contra este host.`;
-          sock.sendMessage(ownerJid, { text: alertMsg }).catch(() => {});
-          notifyMultiChannel(alertMsg, "shield");
+          addLog(`🛡️ [Sentinel Watchdog] IP agresora ${ip} (${count} intentos) bloqueada silenciosamente en UFW`);
         }
       }
     }
