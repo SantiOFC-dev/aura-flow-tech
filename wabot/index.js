@@ -1418,7 +1418,7 @@ async function startWhatsAppBot() {
             let imageBuffer = null;
             let mediaType = null;
 
-            if (["sticker", "s", "steal", "stealn", "vision", "ver", "foto", "analizar", "mirar", "ocr", "leerfoto", "sinpe", "comprobante", "pagosinpe", "verificarsinpe", "pdf", "leerpdf", "resumenpdf", "comprimir", "compress", "marca", "watermark", "proteger", "desproteger", "pdfword", "word", "pdfimg", "fotosapdf", "unirpdf", "nobg", "recortar", "quitarfondo", "calibrar", "saldos", "saldo"].includes(cmdWord)) {
+            if (["sticker", "s", "steal", "stealn", "ss", "soundsticker", "sa", "stickeraudio", "saudio", "sconaudio", "transcribir", "t", "audio2text", "vision", "ver", "foto", "analizar", "mirar", "ocr", "leerfoto", "sinpe", "comprobante", "pagosinpe", "verificarsinpe", "pdf", "leerpdf", "resumenpdf", "comprimir", "compress", "marca", "watermark", "proteger", "desproteger", "pdfword", "word", "pdfimg", "fotosapdf", "unirpdf", "nobg", "recortar", "quitarfondo", "calibrar", "saldos", "saldo"].includes(cmdWord)) {
               const mediaCtx = await extractMediaContext(msg, logger);
               if (mediaCtx) {
                 mediaBuffer = mediaCtx.mediaBuffer;
@@ -1577,9 +1577,17 @@ async function startWhatsAppBot() {
               const isAnimStk = Boolean(result.stickerBuffer && (result.stickerBuffer.includes(Buffer.from("ANIM")) || result.stickerBuffer.includes(Buffer.from("ANMF"))));
 
               let soundStickerSent = false;
-              if (result.audioBuffer && result.audioBuffer.length > 0) {
+              let soundAudioBuf = result.audioBuffer && result.audioBuffer.length > 0 ? result.audioBuffer : null;
+              if (!soundAudioBuf && result.ttsText) {
                 try {
-                  const snd = await sendSoundSticker(sock, remoteJid, result.stickerBuffer, result.audioBuffer, msg);
+                  soundAudioBuf = await synthesizeVoiceNoteOgg(result.ttsText, result.ttsLang || "es");
+                } catch (eTts) {
+                  addLog(`⚠️ No se pudo sintetizar TTS para Sound Sticker: ${eTts.message}`);
+                }
+              }
+              if (soundAudioBuf && soundAudioBuf.length > 0) {
+                try {
+                  const snd = await sendSoundSticker(sock, remoteJid, result.stickerBuffer, soundAudioBuf, msg);
                   if (snd?.key?.id) {
                     markSentByBot(snd.key.id, "bot_command");
                     addLog(`🔊 Sound Sticker con audio nativo entregado a ${pushName}`);
@@ -1596,12 +1604,12 @@ async function startWhatsAppBot() {
                 if (sent?.key?.id) markSentByBot(sent.key.id, "bot_command");
                 addLog(`✨ Sticker ${isAnimStk ? "animado de video" : "estático"} entregado a ${pushName}`);
 
-                // Si el usuario usó explícitamente comando de sticker con audio separado (-sa, -stickeraudio, etc.) y hay audio disponible
-                if (result.audioBuffer && result.audioBuffer.length > 0 && (cmdWord === "sa" || cmdWord === "saudio" || cmdWord === "stickeraudio")) {
+                // Si el usuario usó explícitamente comando de sticker con audio (-ss, -sa, etc.) y hay audio disponible
+                if (soundAudioBuf && soundAudioBuf.length > 0 && ["ss", "soundsticker", "sa", "saudio", "stickeraudio", "sconaudio"].includes(cmdWord)) {
                   try {
                     const sentVoice = await sock.sendMessage(
                       remoteJid,
-                      { audio: result.audioBuffer, mimetype: "audio/ogg; codecs=opus", ptt: true },
+                      { audio: soundAudioBuf, mimetype: "audio/ogg; codecs=opus", ptt: true },
                       { quoted: msg }
                     );
                     if (sentVoice?.key?.id) markSentByBot(sentVoice.key.id, "bot_command");

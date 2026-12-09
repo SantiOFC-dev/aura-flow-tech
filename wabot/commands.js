@@ -187,6 +187,8 @@ _Ing. Santiago Delgado Leiva · Control Total del VPS_
 ▸ *-ocr* — Transcriptor de texto en facturas o fotos
 ▸ *-auraagent* _pregunta_ — Conexión con AuraAgent Framework v2.0
 ▸ *-say* _[idioma] texto_ — Convierte texto o cita en nota de voz
+▸ *-transcribir* _(-t)_ — Transcribe y resume notas de voz con IA
+▸ *-resumenweb* _(-ytresumen) url_ — Resume artículos web o videos de YouTube
 ▸ *-tt* _comentario_ — Respuestas pastorales con IA para TikTok
 
 *━━ 📡 REDES, FIBRA ÓPTICA & GPS ━━*
@@ -194,6 +196,7 @@ _Ing. Santiago Delgado Leiva · Control Total del VPS_
 ▸ *-nap* — Caja NAP más cercana, distancia, puertos y señal
 ▸ *-ip* _ip/dominio_ — GeoIP, ISP y registros DNS
 ▸ *-ssl* _dominio_ — Inspeccionar certificado SSL/TLS
+▸ *-dominios* _[lista]_ — Monitor HTTP + SSL de todos los subdominios AuraFlow
 ▸ *-http* _url_ — Verificar estado HTTP y latencia
 ▸ *-whois* _dominio_ — Datos RDAP/WHOIS de un dominio
 
@@ -207,6 +210,7 @@ _Ing. Santiago Delgado Leiva · Control Total del VPS_
 *━━ 🎬 MULTIMEDIA, STICKERS & UTILIDADES ━━*
 ▸ *-dl* _link_ — Descargar video o MP3 (TikTok, IG, YT, FB)
 ▸ *-sticker* _(-s, -steal)_ — Crear sticker de imagen o video
+▸ *-ss* _(-soundsticker) texto_ — Sound Sticker nativo con voz IA o audio real
 ▸ *-nobg* — Quitar fondo de imagen
 ▸ *-attp* _texto_ — Sticker estilizado con texto
 ▸ *-sets* _Pack | Autor_ — Configurar créditos de tus stickers
@@ -1139,6 +1143,9 @@ const VALID_COMMANDS = new Set([
   "http", "statusweb", "pingweb",
   "whois", "rdap",
   "meta", "og", "seo",
+  "dominios", "sslcheck", "subdominios",
+  "resumenweb", "ytresumen", "resumenlink", "resumirlink", "yt",
+  "transcribir", "t", "audio2text",
 
   // Cripto, Seguridad & Dev
   "crypto", "btc", "eth", "cripto",
@@ -1149,7 +1156,7 @@ const VALID_COMMANDS = new Set([
 
   // Multimedia, Stickers & Descargas
   "dl", "descargar", "video", "musica", "música", "mp3", "audio", "foto", "img", "imagen", "tiktok", "ig",
-  "sticker", "s", "steal", "stealn", "sa", "stickeraudio", "saudio", "sconaudio",
+  "sticker", "s", "steal", "stealn", "ss", "soundsticker", "sa", "stickeraudio", "saudio", "sconaudio",
   "attp",
   "sets", "stealtext",
 
@@ -1183,7 +1190,8 @@ const AI_COMMAND_CATALOG =
   "-numeros (ver números guardados), -notas (ver/guardar notas), -media (archivos CDN), " +
   "-qr <texto/url> (QR con estilo), -vcard <Nombre | Tel> (QR contacto), " +
   "-dolar, -crypto [moneda], -hora, -clima <ciudad>, -wiki <tema>, -tr <lang texto>, " +
-  "-ip <host>, -ssl <dom>, -http <url>, -whois <dom>, -puertos <host>, " +
+  "-ip <host>, -ssl <dom>, -dominios, -http <url>, -whois <dom>, -puertos <host>, " +
+  "-resumenweb <url>, -ytresumen <url>, -transcribir (audio), -ss <texto> (sound sticker), " +
   "-status, -systemd, -backup, -limpiar_media, -recordatorios, -dl <url>, -uuid, -hash <txt>";
 
 function inferCommandIntent(rawText, isOwner = false) {
@@ -3443,8 +3451,8 @@ async function handleBotCommand(rawMessage, context = {}) {
     };
   }
 
-  // 31b. -sa (-stickeraudio, -saudio, -sconaudio) — Creador de Stickers con Audio
-  if (["sa", "stickeraudio", "saudio", "sconaudio"].includes(cmd)) {
+  // 31b. -ss (-soundsticker, -sa, -stickeraudio, -saudio, -sconaudio) — Sound Sticker Nativo
+  if (["ss", "soundsticker", "sa", "stickeraudio", "saudio", "sconaudio"].includes(cmd)) {
     const userSet = botData.sets[senderId] || { pack: "AuraFlow Bot", author: "Ing. Santiago Delgado Leiva" };
     let customPack = userSet.pack;
     let customAuthor = userSet.author;
@@ -3458,24 +3466,90 @@ async function handleBotCommand(rawMessage, context = {}) {
     }
 
     if (!stickerText && context.quotedText) {
-      stickerText = context.quotedText.slice(0, 80);
+      stickerText = context.quotedText.slice(0, 120);
     }
-    const phraseForAudio = stickerText || "¡Pura vida mae! Aquí está tu sticker con audio.";
 
+    const visualBuffer = context.imageBuffer || (context.mediaType !== "audio" ? context.mediaBuffer : null);
+    const hasAudio = Boolean(context.audioBuffer && context.audioBuffer.length > 0);
+
+    if (!stickerText && !visualBuffer && !hasAudio) {
+      return {
+        reply:
+          "🔊 *Sound Sticker Nativo (-ss / -soundsticker)*\n\n" +
+          "📌 *Usos:*\n" +
+          "• `-ss ¡Pura vida mae!` — Sticker de texto con voz IA\n" +
+          "• Responde a una *foto o sticker* con `-ss Hola mundo` — Foto + voz IA\n" +
+          "• Responde a una *nota de voz* con `-ss Texto del sticker` — Audio real + sticker",
+        node_badge: "SOUND STICKER",
+      };
+    }
+
+    const phraseForAudio = stickerText || "¡Pura vida mae! Aquí está tu sticker con sonido.";
     let stickerBuffer = null;
-    if (context.mediaBuffer) {
-      stickerBuffer = await imageToSticker(context.mediaBuffer, customPack, customAuthor, stickerText);
+    if (visualBuffer) {
+      stickerBuffer = await imageToSticker(visualBuffer, customPack, customAuthor, stickerText);
     } else {
-      stickerBuffer = await createTextSticker(phraseForAudio, customPack, customAuthor);
+      stickerBuffer = await createTextSticker(stickerText || "🔊 Sound Sticker", customPack, customAuthor);
     }
 
     return {
-      reply: `✨ *Sticker con Audio Generado* 🎙️\nFrase: _"${phraseForAudio}"_`,
+      reply: `🔊 *Sound Sticker Generado*\n${hasAudio ? "🎙️ Audio original adjuntado" : `🎙️ Voz IA: _"${phraseForAudio}"_`}`,
       stickerBuffer,
-      ttsText: phraseForAudio,
+      audioBuffer: hasAudio ? context.audioBuffer : null,
+      ttsText: hasAudio ? null : phraseForAudio,
+      ttsLang: "es",
       voice: "es-CR-JuanNeural",
-      node_badge: "STICKER CON AUDIO",
+      node_badge: "SOUND STICKER",
     };
+  }
+
+  // 31c. -transcribir (-t, -audio2text) — Transcripción + Resumen IA de notas de voz
+  if (["transcribir", "t", "audio2text"].includes(cmd)) {
+    if (!context.audioBuffer || context.audioBuffer.length === 0) {
+      return {
+        reply:
+          "🎙️ *Transcribir Audio (-transcribir / -t)*\n\n" +
+          "📌 *Uso:* Responde a cualquier nota de voz o audio con `-transcribir` o `-t` para obtener el texto completo y un resumen con IA.",
+        node_badge: "AUDIO • TRANSCRIPCIÓN",
+      };
+    }
+    const tmpAudio = `/tmp/wa_tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.ogg`;
+    try {
+      fs.writeFileSync(tmpAudio, context.audioBuffer);
+      const transcript = await new Promise((resolve, reject) => {
+        execFile("/usr/local/bin/transcribe-audio.sh", [tmpAudio], { timeout: 35000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+          if (err) return reject(new Error(stderr || err.message));
+          resolve((stdout || "").trim());
+        });
+      });
+
+      if (!transcript) {
+        return { reply: "⚠️ No pude detectar voz clara en ese audio." };
+      }
+
+      let summaryBlock = "";
+      if (transcript.length > 180 || /resum/i.test(arg || "")) {
+        try {
+          const sumRes = await runAiHelper(
+            "chat",
+            [`Resume brevemente en español (máximo 4 viñetas cortas) la siguiente transcripción de una nota de voz:\n\n${transcript.slice(0, 8000)}`, "", context.senderId || "", context.pushName || "Usuario"],
+            30000
+          );
+          if (sumRes.ok && sumRes.reply) {
+            summaryBlock = `\n\n✨ *Resumen IA:*\n${sumRes.reply}`;
+          }
+        } catch (_) {}
+      }
+
+      return {
+        reply: `🎙️ *Transcripción del Audio*\n\n${transcript}${summaryBlock}`,
+        node_badge: "AUDIO • TRANSCRIPCIÓN IA",
+      };
+    } catch (e) {
+      return { reply: `❌ Error al transcribir el audio: ${e.message}` };
+    } finally {
+      try { if (fs.existsSync(tmpAudio)) fs.unlinkSync(tmpAudio); } catch (_) {}
+    }
   }
 
   // ===== EXTRAS =====
@@ -5065,6 +5139,220 @@ async function handleBotCommand(rawMessage, context = {}) {
       return { reply: res.reply, node_badge: "SUPPORT AI" };
     }
     return { reply: `⚠️ Error consultando buzón de soporte: ${res.error || "Error"}` };
+  }
+
+  // 45b. -dominios (-sslcheck, -subdominios) — Monitor HTTP + SSL de subdominios AuraFlow
+  if (["dominios", "sslcheck", "subdominios"].includes(cmd)) {
+    const tls = require("tls");
+    const defaultDomains = [
+      "auraflowtech.lat",
+      "bot.auraflowtech.lat",
+      "api.auraflowtech.lat",
+      "app.auraflowtech.lat",
+      "agents.auraflowtech.lat",
+      "factura.auraflowtech.lat",
+      "panel.auraflowtech.lat",
+      "hub.auraflowtech.lat",
+      "netscan.auraflowtech.lat",
+      "radio.auraflowtech.lat",
+      "pos.auraflowtech.lat",
+      "crm.auraflowtech.lat",
+      "album.auraflowtech.lat",
+      "portfolio.auraflowtech.lat",
+      "whatsappespia.auraflowtech.lat",
+      "tg.auraflowtech.lat",
+      "id.auraflowtech.lat",
+      "files.auraflowtech.lat",
+    ];
+    const customList = (arg || "")
+      .split(/[\s,]+/)
+      .map((d) => d.replace(/^https?:\/\//i, "").split("/")[0].split(":")[0].trim())
+      .filter(Boolean);
+    const targets = customList.length > 0 ? customList.slice(0, 25) : defaultDomains;
+
+    const checkOne = async (host) => {
+      const t0 = Date.now();
+      let httpCode = null;
+      let ms = 0;
+      let httpErr = null;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5500);
+        const res = await fetch(`https://${host}`, { method: "HEAD", signal: controller.signal, redirect: "follow" });
+        clearTimeout(timer);
+        httpCode = res.status;
+        ms = Date.now() - t0;
+      } catch (e) {
+        ms = Date.now() - t0;
+        httpErr = e.name === "AbortError" ? "timeout" : "err";
+      }
+
+      let sslDays = null;
+      try {
+        const cert = await new Promise((resolve, reject) => {
+          const s = tls.connect({ host, port: 443, servername: host, timeout: 4500 }, () => {
+            const c = s.getPeerCertificate();
+            s.end();
+            if (!c || !c.valid_to) return reject(new Error("no-cert"));
+            resolve(c);
+          });
+          s.on("timeout", () => { s.destroy(); reject(new Error("timeout")); });
+          s.on("error", (err) => reject(err));
+        });
+        sslDays = Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / 86400000);
+      } catch (_) {}
+
+      const isUp = httpCode !== null && httpCode < 500;
+      const sslWarn = sslDays !== null && sslDays <= 15;
+      const icon = !isUp ? "🔴" : sslWarn ? "🟡" : "🟢";
+      const statusTxt = httpCode !== null ? `${httpCode} (${ms}ms)` : (httpErr || "DOWN");
+      const sslTxt = sslDays !== null ? `SSL ${sslDays}d` : "SSL N/A";
+      return { host, isUp, sslWarn, line: `${icon} *${host}* — ${statusTxt} · ${sslTxt}` };
+    };
+
+    const results = await Promise.all(targets.map(checkOne));
+    const upCount = results.filter((r) => r.isUp).length;
+    const downCount = results.length - upCount;
+    const sslAlertCount = results.filter((r) => r.sslWarn).length;
+
+    return {
+      reply:
+        `🌐 *Monitor de Dominios y SSL (${results.length})*\n` +
+        `🟢 Online: *${upCount}* | 🔴 Caídos: *${downCount}*${sslAlertCount > 0 ? ` | 🟡 SSL ≤15d: *${sslAlertCount}*` : ""}\n\n` +
+        results.map((r) => r.line).join("\n"),
+      node_badge: "OPS • DOMINIOS & SSL",
+    };
+  }
+
+  // 45c. -resumenweb / -ytresumen (-resumenlink, -resumirlink, -yt) — Resumen IA de artículos o YouTube
+  if (["resumenweb", "ytresumen", "resumenlink", "resumirlink", "yt"].includes(cmd)) {
+    const rawInput = `${arg || ""} ${context.quotedText || ""}`.trim();
+    const urlMatch = rawInput.match(/https?:\/\/[^\s<>()]+/i);
+    if (!urlMatch) {
+      return {
+        reply:
+          "📰 *Resumen Web & YouTube (-resumenweb / -ytresumen)*\n\n" +
+          "📌 *Uso:*\n" +
+          "• `-resumenweb https://ejemplo.com/articulo`\n" +
+          "• `-ytresumen https://youtu.be/VIDEO_ID`\n" +
+          "• O responde a un mensaje con enlace usando `-resumenweb`.",
+        node_badge: "AI • RESUMEN",
+      };
+    }
+
+    const targetUrl = urlMatch[0].replace(/[.,;!?)]+$/, "");
+    const isYoutube = /(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/)|youtu\.be\/)/i.test(targetUrl);
+
+    if (isYoutube) {
+      const tmpPrefix = `/tmp/wa_yt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      try {
+        const metaRaw = await new Promise((resolve, reject) => {
+          execFile("yt-dlp", ["--dump-single-json", "--no-warnings", "--skip-download", targetUrl], { timeout: 20000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+            if (err) return reject(err);
+            resolve(stdout);
+          });
+        });
+        const meta = JSON.parse(metaRaw);
+        const title = meta.title || "Video de YouTube";
+        const channel = meta.channel || meta.uploader || "Desconocido";
+        const duration = meta.duration_string || (meta.duration ? `${meta.duration}s` : "N/D");
+        const desc = (meta.description || "").slice(0, 2500);
+
+        let transcriptText = "";
+        try {
+          await new Promise((resolve) => {
+            execFile(
+              "yt-dlp",
+              ["--write-sub", "--write-auto-sub", "--sub-lang", "es,es-419,en", "--sub-format", "vtt", "--skip-download", "--no-warnings", "-o", `${tmpPrefix}.%(ext)s`, targetUrl],
+              { timeout: 20000 },
+              () => resolve()
+            );
+          });
+          const tmpFiles = fs.readdirSync("/tmp").filter((f) => f.startsWith(path.basename(tmpPrefix)) && f.endsWith(".vtt"));
+          if (tmpFiles.length > 0) {
+            const vtt = fs.readFileSync(path.join("/tmp", tmpFiles[0]), "utf8");
+            const lines = vtt
+              .replace(/^WEBVTT[\s\S]*?\n\n/, "")
+              .split(/\r?\n/)
+              .map((l) => l.replace(/<[^>]+>/g, "").trim())
+              .filter((l) => l && !/^\d+$/.test(l) && !l.includes("-->"));
+            const dedup = [];
+            for (const l of lines) {
+              if (dedup[dedup.length - 1] !== l) dedup.push(l);
+            }
+            transcriptText = dedup.join(" ").slice(0, 12000);
+          }
+        } catch (_) {}
+
+        const prompt =
+          `Resume en español este video de YouTube en formato ejecutivo para WhatsApp (máximo 6 viñetas con puntos clave y 1 conclusión corta).\n` +
+          `Título: ${title}\nCanal: ${channel}\nDuración: ${duration}\n` +
+          (transcriptText ? `Transcripción:\n${transcriptText}` : `Descripción:\n${desc}`);
+
+        const aiRes = await runAiHelper("chat", [prompt, "", context.senderId || "", context.pushName || "Usuario"], 45000);
+        if (aiRes.ok && aiRes.reply) {
+          return {
+            reply: `🎬 *Resumen YouTube*\n*${title}*\n_${channel} · ${duration}_\n\n${aiRes.reply}`,
+            node_badge: "AI • YT RESUMEN",
+          };
+        }
+        return { reply: `⚠️ No pude generar el resumen IA del video: ${aiRes.error || "Error"}` };
+      } catch (e) {
+        return { reply: `❌ Error al analizar el video de YouTube: ${e.message}` };
+      } finally {
+        try {
+          for (const f of fs.readdirSync("/tmp").filter((x) => x.startsWith(path.basename(tmpPrefix)))) {
+            fs.unlinkSync(path.join("/tmp", f));
+          }
+        } catch (_) {}
+      }
+    }
+
+    // Artículo / página web general
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      const res = await fetch(targetUrl, {
+        headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36" },
+        redirect: "follow",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) return { reply: `⚠️ No se pudo leer el enlace (HTTP ${res.status}).` };
+
+      const html = await res.text();
+      const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const pageTitle = titleMatch ? titleMatch[1].replace(/\s+/g, " ").trim() : targetUrl;
+      const cleanText = html
+        .replace(/<(script|style|noscript|svg|nav|footer|header)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;|&apos;/gi, "'")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 12000);
+
+      if (cleanText.length < 80) {
+        return { reply: "⚠️ La página no contiene suficiente texto legible (posiblemente requiere JavaScript o está bloqueada)." };
+      }
+
+      const prompt =
+        `Resume en español el siguiente artículo web para WhatsApp en máximo 6 viñetas claras y directas, más una conclusión breve.\n` +
+        `Título: ${pageTitle}\nURL: ${targetUrl}\n\nContenido:\n${cleanText}`;
+
+      const aiRes = await runAiHelper("chat", [prompt, "", context.senderId || "", context.pushName || "Usuario"], 45000);
+      if (aiRes.ok && aiRes.reply) {
+        return {
+          reply: `📰 *Resumen Web*\n*${pageTitle}*\n\n${aiRes.reply}`,
+          node_badge: "AI • RESUMEN WEB",
+        };
+      }
+      return { reply: `⚠️ No se pudo resumir el enlace: ${aiRes.error || "Error IA"}` };
+    } catch (e) {
+      return { reply: `❌ Error al obtener el enlace: ${e.message}` };
+    }
   }
 
   // 46. -reiniciar (-restart) — Reinicio seguro de servicios (Admin)
