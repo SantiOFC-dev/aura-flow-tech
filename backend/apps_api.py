@@ -4,12 +4,15 @@ API de las web apps por subdominio (pos, clinica, club, crm, admin, id).
 handle_get / handle_post devuelven (data, status) o None si la ruta no es suya.
 """
 
+import os
 import secrets
+import sqlite3
 from datetime import datetime, timedelta
 
 from database import generate_clave_50_digitos, generate_xml_v44, get_connection
 
 TOKEN_TTL_H = 12
+PORTAL_DB_PATH = "/root/auraflow-app-portal/data/app.db"
 LEAD_STATUSES = ["nuevo_whatsapp", "whatsapp_activo", "calificado_ia", "propuesta", "negociacion", "ganado", "perdido"]
 CITA_ESTADOS = ["pendiente", "confirmada", "atendida", "cancelada"]
 
@@ -71,13 +74,58 @@ def _rows(cur) -> list[dict]:
 # SSO real (tokens con expiración en BD)
 # --------------------------------------------------------------------------- #
 
+def _portal_user(email: str):
+    if not os.path.isfile(PORTAL_DB_PATH):
+        return None
+    conn = sqlite3.connect(PORTAL_DB_PATH, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        return conn.execute(
+            "SELECT id, name, business_name, email, plan, status, trial_ends_at, is_admin "
+            "FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1",
+            (email.strip(),),
+        ).fetchone()
+    finally:
+        conn.close()
+
+
+def _portal_user_can_sign_in(user) -> bool:
+    if not user:
+        return False
+    status = str(user["status"] or "").strip().upper()
+    if status in ("EXPIRED", "SUSPENDED"):
+        return False
+    if status == "TRIAL":
+        try:
+            trial_ends_at = datetime.fromisoformat(user["trial_ends_at"].replace("Z", "+00:00"))
+            return trial_ends_at > datetime.now().astimezone()
+        except (TypeError, ValueError):
+            return False
+    return status == "ACTIVE"
+
+
+def sso_account_allowed(email: str) -> bool:
+    return _portal_user_can_sign_in(_portal_user(email))
+
+
 def issue_token(email: str) -> str:
-    token = "af_" + secrets.token_urlsafe(32)
-    exp = (datetime.now() + timedelta(hours=TOKEN_TTL_H)).strftime("%Y-%m-%d %H:%M:%S")
-    conn = get_connection()
-    conn.execute("INSERT INTO sso_tokens (token, email, created_at, expires_at) VALUES (?, ?, ?, ?)", (token, email, _now(), exp))
-    conn.commit()
-    conn.close()
+    user = _portal_user(email)
+    if not _portal_user_can_sign_in(user):
+        raise ValueError("La cuenta no está activa en AuraFlow App Portal.")
+
+    now = datetime.now().astimezone()
+    token = "tok_" + secrets.token_hex(24)
+    created_at = now.isoformat()
+    expires_at = (now + timedelta(hours=TOKEN_TTL_H)).isoformat()
+    conn = sqlite3.connect(PORTAL_DB_PATH, timeout=5)
+    try:
+        conn.execute(
+            "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (token, user["id"], created_at, expires_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
     return token
 
 
@@ -86,12 +134,65 @@ def token_email(headers) -> str | None:
     if not auth.lower().startswith("bearer "):
         return None
     token = auth[7:].strip()
+    if os.path.isfile(PORTAL_DB_PATH):
+        conn = sqlite3.connect(PORTAL_DB_PATH, timeout=5)
+        conn.row_factory = sqlite3.Row
+        try:
+            row = conn.execute(
+                "SELECT users.email FROM sessions JOIN users ON sessions.user_id = users.id "
+                "WHERE sessions.token = ? AND julianday(sessions.expires_at) > julianday('now')",
+                (token,),
+            ).fetchone()
+            if row:
+                user = _portal_user(row["email"])
+                if _portal_user_can_sign_in(user):
+                    return row["email"]
+                return None
+        finally:
+            conn.close()
+
+    # Migrate still-valid AuraFlow ID tokens as they are used, so existing sessions survive the SSO merge.
     conn = get_connection()
-    row = conn.execute("SELECT email, expires_at FROM sso_tokens WHERE token = ?", (token,)).fetchone()
+    legacy = conn.execute("SELECT email, expires_at FROM sso_tokens WHERE token = ?", (token,)).fetchone()
     conn.close()
-    if not row or row["expires_at"] < _now():
+    if not legacy or legacy["expires_at"] < _now():
         return None
-    return row["email"]
+    user = _portal_user(legacy["email"])
+    if not _portal_user_can_sign_in(user):
+        return None
+
+    portal_conn = sqlite3.connect(PORTAL_DB_PATH, timeout=5)
+    try:
+        portal_conn.execute(
+            "DELETE FROM sessions WHERE token = ? AND julianday(expires_at) <= julianday('now')",
+            (token,),
+        )
+        portal_conn.execute(
+            "INSERT OR IGNORE INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (token, user["id"], legacy["expires_at"], legacy["expires_at"]),
+        )
+        portal_conn.commit()
+    finally:
+        portal_conn.close()
+    return legacy["email"]
+
+
+def revoke_sso_token(headers) -> None:
+    auth = (headers.get("Authorization") or "").strip()
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not token:
+        return
+    conn = get_connection()
+    conn.execute("DELETE FROM sso_tokens WHERE token = ?", (token,))
+    conn.commit()
+    conn.close()
+    if os.path.isfile(PORTAL_DB_PATH):
+        portal_conn = sqlite3.connect(PORTAL_DB_PATH, timeout=5)
+        try:
+            portal_conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            portal_conn.commit()
+        finally:
+            portal_conn.close()
 
 
 def emitir_comprobante(cur, *, tipo_doc: str, cliente_nombre: str, cliente_cedula: str, cliente_correo: str,
@@ -153,7 +254,18 @@ def handle_get(path: str, query: dict, headers) -> tuple[dict, int] | None:
         email = token_email(headers)
         if not email:
             return {"error": "Sesión no válida o expirada"}, 401
-        return {"email": email}, 200
+        user = _portal_user(email)
+        if not user or not _portal_user_can_sign_in(user):
+            return {"error": "La cuenta no está activa"}, 403
+        return {
+            "id": user["id"],
+            "email": user["email"],
+            "name": user["name"],
+            "business_name": user["business_name"],
+            "plan": user["plan"],
+            "status": user["status"],
+            "is_admin": bool(user["is_admin"]),
+        }, 200
 
     if path == "/api/versiculo-diario":
         version = (query.get("version") or ["RVR1960"])[0].upper()
@@ -357,11 +469,7 @@ def handle_post(path: str, body: dict, headers) -> tuple[dict, int] | None:
         return {"ok": True}, 200
 
     if path == "/api/sso/logout":
-        auth = (headers.get("Authorization") or "")[7:].strip()
-        conn = get_connection()
-        conn.execute("DELETE FROM sso_tokens WHERE token = ?", (auth,))
-        conn.commit()
-        conn.close()
+        revoke_sso_token(headers)
         return {"ok": True}, 200
 
     return None

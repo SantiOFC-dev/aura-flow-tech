@@ -33,12 +33,158 @@ function getAuraAdminSecret() {
   }
 }
 
-async function agentFetch(opts = {}) {
+const DEFAULT_AGENT_REQUEST_TIMEOUT_MS = 15_000;
+
+const OPENCODE_API_BASE = (process.env.OPENCODE_API_BASE || "http://127.0.0.1:49374").replace(/\/+$/, "");
+const OPENCODE_SERVICE_CONFIG = process.env.OPENCODE_SERVICE_CONFIG || "/root/.config/opencode/service.json";
+const OPENCODE_DEFAULT_DIRECTORY = process.env.OPENCODE_DEFAULT_DIRECTORY || "/root";
+const OPENCODE_APPROVAL_FILE = process.env.OPENCODE_APPROVAL_FILE || "/root/.config/opencode/whatsapp-approvals.json";
+const WABOT_PUBLIC_URL = (process.env.WABOT_PUBLIC_URL || "https://bot.auraflowtech.lat").replace(/\/+$/, "");
+const OPENCODE_APPROVAL_TTL_MS = 10 * 60 * 1000;
+const pendingOpenCodeApprovals = new Map();
+
+function loadPendingOpenCodeApprovals() {
   try {
-    const r = await fetch("http://127.0.0.1:8200/api/agent", { ...opts, signal: AbortSignal.timeout(95000) });
+    const records = JSON.parse(fs.readFileSync(OPENCODE_APPROVAL_FILE, "utf8"));
+    for (const item of Array.isArray(records) ? records : []) {
+      if (item && /^[a-f0-9]{32}$/.test(item.id) && typeof item.task === "string" && item.expiresAt > Date.now()) {
+        pendingOpenCodeApprovals.set(item.id, item);
+      }
+    }
+  } catch (_) {}
+}
+
+function savePendingOpenCodeApprovals() {
+  try {
+    const dir = path.dirname(OPENCODE_APPROVAL_FILE);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const temp = `${OPENCODE_APPROVAL_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify([...pendingOpenCodeApprovals.values()]), { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(temp, OPENCODE_APPROVAL_FILE);
+    fs.chmodSync(OPENCODE_APPROVAL_FILE, 0o600);
+  } catch (error) {
+    console.error(`No se pudo guardar la cola de aprobaciones OpenCode: ${error.message}`);
+  }
+}
+
+function createPendingOpenCodeApproval(task, directory, jid) {
+  const now = Date.now();
+  for (const [id, item] of pendingOpenCodeApprovals) {
+    if (item.expiresAt <= now) pendingOpenCodeApprovals.delete(id);
+  }
+  let id;
+  do { id = crypto.randomBytes(16).toString("hex"); } while (pendingOpenCodeApprovals.has(id));
+  const approval = { id, task, directory, jid, createdAt: now, expiresAt: now + OPENCODE_APPROVAL_TTL_MS };
+  pendingOpenCodeApprovals.set(id, approval);
+  savePendingOpenCodeApprovals();
+  return approval;
+}
+
+async function sendOpenCodeApproval(sock, jid, task, directory, quoted) {
+  const approval = createPendingOpenCodeApproval(task, directory, jid);
+  const approvalUrl = `${WABOT_PUBLIC_URL}/api/opencode/approval/${approval.id}`;
+  const sent = await sock.sendMessage(jid, {
+    interactive: {
+      body: `🔐 OpenCode solicita permiso para la VPS.\n\n📁 Carpeta: ${directory}\n📝 Tarea: ${task.slice(0, 1100)}${task.length > 1100 ? "…" : ""}\n\nVence en 10 minutos. Abrir la página no ejecuta la tarea; debes aprobarla allí.`,
+      footer: `AuraFlow · ${approvalUrl}`,
+      nativeFlow: {
+        buttons: [
+          { type: "cta_url", text: "Revisar y decidir", url: approvalUrl },
+        ],
+      },
+    },
+  }, quoted ? { quoted } : undefined);
+  if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+  return approval;
+}
+
+function getOpenCodeOwnerJid(sock) {
+  const lid = String(sock?.user?.lid || "").split(":")[0].split("@")[0];
+  if (lid) return `${lid}@lid`;
+  const id = String(sock?.user?.id || "").split(":")[0].split("@")[0];
+  return id ? `${id}@s.whatsapp.net` : "";
+}
+
+function escapeHtml(value) {
+  return String(value || "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[char]);
+}
+
+loadPendingOpenCodeApprovals();
+
+function getOpenCodeAuthHeader() {
+  const service = JSON.parse(fs.readFileSync(OPENCODE_SERVICE_CONFIG, "utf8"));
+  if (!service.password) throw new Error("Falta la contraseña del servidor OpenCode");
+  return `Basic ${Buffer.from(`opencode:${service.password}`).toString("base64")}`;
+}
+
+async function openCodeRequest(pathname, options = {}) {
+  const { timeoutMs = 30_000, ...requestOptions } = options;
+  const response = await fetch(`${OPENCODE_API_BASE}${pathname}`, {
+    ...requestOptions,
+    headers: {
+      Authorization: getOpenCodeAuthHeader(),
+      ...(requestOptions.body ? { "Content-Type": "application/json" } : {}),
+      ...(requestOptions.headers || {}),
+    },
+    signal: requestOptions.signal || AbortSignal.timeout(timeoutMs),
+  });
+  const body = await response.text();
+  if (!response.ok) {
+    throw new Error(`OpenCode HTTP ${response.status}${body ? `: ${body.slice(0, 300)}` : ""}`);
+  }
+  return body ? JSON.parse(body) : null;
+}
+
+async function runOpenCodeTask(prompt, directory) {
+  const created = await openCodeRequest("/api/session", {
+    method: "POST",
+    body: JSON.stringify({
+      title: `WhatsApp: ${prompt.slice(0, 70)}`,
+      agent: "wa-bridge",
+      location: { directory },
+    }),
+  });
+  const sessionID = created?.data?.id;
+  if (!sessionID) throw new Error("OpenCode no devolvió el ID de sesión");
+
+  await openCodeRequest(`/api/session/${encodeURIComponent(sessionID)}/prompt`, {
+    method: "POST",
+    body: JSON.stringify({
+      text: `${prompt}\n\nResponde en español, sencillo y directo. Empieza con el resultado. Usa como máximo 5 viñetas y unas 150 palabras, salvo que el propietario pida más detalle. El propietario aprobó esta tarea con el botón de WhatsApp: ejecuta solo lo necesario dentro del alcance solicitado y no hagas cambios ajenos. No uses preguntas interactivas ni esperes otra confirmación por esta integración. Si falta un detalle, adopta una suposición segura y declárala brevemente. Resume qué hiciste y menciona archivos o servicios afectados.`,
+    }),
+  });
+  await openCodeRequest(`/api/experimental/session/${encodeURIComponent(sessionID)}/wait`, {
+    method: "POST",
+    // Coding and image-generation tasks can legitimately run longer than the old 5-minute cap.
+    timeoutMs: 30 * 60_000,
+  });
+
+  const result = await openCodeRequest(
+    `/api/session/${encodeURIComponent(sessionID)}/message?limit=20&order=desc&type=assistant`,
+  );
+  const messages = result?.data || [];
+  const latestAssistantMessage = messages.find((message) =>
+    message.type === "assistant" && (message.content || []).some((part) => part.type === "text" && part.text),
+  );
+  const answer = (latestAssistantMessage?.content || [])
+    .filter((part) => part.type === "text" && part.text)
+    .map((part) => part.text)
+    .join("\n")
+    .trim();
+  return { sessionID, answer: answer || "OpenCode terminó la tarea sin devolver texto." };
+}
+
+async function agentFetch(opts = {}) {
+  const signal = opts.signal || AbortSignal.timeout(DEFAULT_AGENT_REQUEST_TIMEOUT_MS);
+  const requestOpts = { ...opts, signal };
+  try {
+    const r = await fetch("http://127.0.0.1:8200/api/agent", requestOpts);
     if (r.ok) return r;
-  } catch (e) {}
-  return fetch("http://127.0.0.1:8095/api/chat", opts);
+    await r.body?.cancel().catch(() => {});
+  } catch (e) {
+    if (signal.aborted) throw e;
+  }
+  return fetch("http://127.0.0.1:8095/api/chat", { ...opts, signal });
 }
 
 const PORT = parseInt(process.env.WABOT_PORT || "8001", 10);
@@ -295,8 +441,8 @@ msg["From"] = "AuraFlow Bot <support@auraflowtech.lat>"
 msg["To"] = "support@auraflowtech.lat"
 
 try:
-    with smtplib.SMTP_SSL("mail.spacemail.com", 465, timeout=10) as smtp:
-        smtp.login("support@auraflowtech.lat", "SantyMela1410?")
+    with smtplib.SMTP_SSL("mail.auraflowtech.lat", 465, timeout=10) as smtp:
+        smtp.login("support@auraflowtech.lat", "${ADMIN_SMTP_PASS || 'Santi1410Mela'}")
         smtp.sendmail("support@auraflowtech.lat", ["support@auraflowtech.lat"], msg.as_string())
     print("OK")
 except Exception as e:
@@ -407,6 +553,18 @@ function saveDashboardStore() {
   }, 600);
 }
 
+function saveDashboardStoreImmediately() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    fs.writeFileSync(DASHBOARD_STORE_FILE, JSON.stringify(store, null, 2), "utf8");
+  } catch (e) {
+    addLog(`⚠️ No se pudo guardar la configuración: ${e.message}`);
+  }
+}
+
 function addLog(msg) {
   const ts = new Date().toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour12: false });
   const entry = `[${ts}] ${msg}`;
@@ -447,6 +605,14 @@ function unwrapMessage(message) {
 function extractMessageText(msg) {
   const m = unwrapMessage(msg?.message);
   if (!m) return "";
+  let nativeFlowResponseId = "";
+  const nativeFlowParamsJson = m.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
+  if (nativeFlowParamsJson) {
+    try {
+      const params = JSON.parse(nativeFlowParamsJson);
+      if (typeof params?.id === "string") nativeFlowResponseId = params.id;
+    } catch {}
+  }
   return (
     m.conversation ||
     m.extendedTextMessage?.text ||
@@ -454,6 +620,7 @@ function extractMessageText(msg) {
     m.videoMessage?.caption ||
     m.documentMessage?.caption ||
     m.buttonsResponseMessage?.selectedButtonId ||
+    nativeFlowResponseId ||
     m.listResponseMessage?.singleSelectReply?.selectedRowId ||
     m.templateButtonReplyMessage?.selectedId ||
     ""
@@ -465,11 +632,17 @@ function describeMessageForDashboard(msg) {
   if (!m) return { mediaType: "otro", text: "" };
 
   const text = extractMessageText(msg);
+  if (m.instantImageMessage) {
+    return { mediaType: "⚡ zap foto", text: m.instantImageMessage.caption ? `⚡ [Zap Foto] ${m.instantImageMessage.caption}` : "⚡ [Zap Foto]" };
+  }
+  if (m.instantVideoMessage) {
+    return { mediaType: "⚡ zap video", text: m.instantVideoMessage.caption ? `⚡ [Zap Video] ${m.instantVideoMessage.caption}` : "⚡ [Zap Video]" };
+  }
   if (m.imageMessage) {
     return { mediaType: "📷 imagen", text: text || "📷 [Imagen]" };
   }
   if (m.stickerMessage) {
-    const isSound = Boolean(m.stickerMessage.audio);
+    const isSound = Boolean(m.stickerMessage.audioMessage || m.stickerMessage.audio);
     return {
       mediaType: isSound ? "🔊 sticker con sonido" : "✨ sticker",
       text: isSound ? "🔊 [Sticker con Sonido]" : (text || "✨ [Sticker]"),
@@ -646,19 +819,31 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
     );
     if (!stickerMedia?.stickerMessage || !audioMedia?.audioMessage) return null;
 
-    // 4. Configurar waveform y formato exacto de AudioMessage para Sound Stickers
+    // 4. Configurar formato exacto de AudioMessage para Sound Stickers (referencia iOS WhatsApp)
     const audioMsgObj = { ...audioMedia.audioMessage };
     delete audioMsgObj.ptt;
-    if (audioSecs > 0) audioMsgObj.seconds = audioSecs;
-    audioMsgObj.waveform = stickerBuffer?.waveform || computedWaveform || Buffer.alloc(64, 50);
+    delete audioMsgObj.waveform;
+    audioMsgObj.seconds = audioSecs > 0 ? audioSecs : 3;
+    if (audioMsgObj.mediaKey) {
+      audioMsgObj.contextInfo = proto.ContextInfo.create({
+        mediaDomainInfo: {
+          mediaKeyDomain: 1, // MEDIA_KEY_DOMAIN_E2EE
+          e2EeMediaKey: audioMsgObj.mediaKey,
+        },
+      });
+    }
 
     const soundSticker = proto.Message.StickerMessage.create({
       ...stickerMedia.stickerMessage,
       isAnimated,
       height: 512,
       width: 512,
+      stickerSentTs: Date.now(),
+      isAvatar: false,
+      isAiSticker: false,
+      isLottie: false,
+      accessibilityLabel: "",
       premium: 0,
-      emojis: "🎵",
       audioMessage: proto.Message.AudioMessage.create(audioMsgObj),
     });
 
@@ -672,14 +857,13 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
 
     const msgSecret = crypto.randomBytes(32);
     const soundStickerMsg = proto.Message.create({
-      stickerMessage: soundSticker,
+      messageContextInfo: proto.MessageContextInfo.create({
+        messageSecret: msgSecret,
+      }),
       audioStickerMessage: proto.Message.FutureProofMessage.create({
         message: proto.Message.create({
           stickerMessage: soundSticker,
         }),
-      }),
-      messageContextInfo: proto.MessageContextInfo.create({
-        messageSecret: msgSecret,
       }),
     });
 
@@ -691,14 +875,63 @@ async function sendSoundSticker(sock, jid, stickerBuffer, audioBuffer, quotedMsg
 
     await sock.relayMessage(jid, fullMsg.message, {
       messageId: msgId,
-      additionalAttributes: {
-        mediatype: "sticker",
-      },
       useCachedGroupMetadata: true,
+      awaitServerAck: true,
     });
     return fullMsg;
   } catch (err) {
     addLog(`⚠️ Error enviando Sound Sticker nativo: ${err.message}`);
+    return null;
+  }
+}
+
+async function sendZapMessage(sock, jid, mediaBuffer, mediaType = "image", caption = "", quotedMsg = null) {
+  try {
+    if (!sock?.waUploadToServer || !mediaBuffer || mediaBuffer.length === 0) return null;
+    const isVideo = mediaType === "video";
+    const uploaded = await prepareWAMessageMedia(
+      isVideo
+        ? { video: mediaBuffer, caption: caption || undefined }
+        : { image: mediaBuffer, caption: caption || undefined },
+      { upload: sock.waUploadToServer }
+    );
+
+    const mediaObj = isVideo ? uploaded?.videoMessage : uploaded?.imageMessage;
+    if (!mediaObj) return null;
+    mediaObj.viewOnce = true;
+
+    if (quotedMsg) {
+      mediaObj.contextInfo = proto.ContextInfo.create({
+        stanzaId: quotedMsg.key?.id,
+        participant: quotedMsg.key?.participant || quotedMsg.key?.remoteJid,
+        quotedMessage: quotedMsg.message,
+      });
+    }
+
+    const msgSecret = crypto.randomBytes(32);
+    const zapProto = proto.Message.create({
+      messageContextInfo: proto.MessageContextInfo.create({
+        messageSecret: msgSecret,
+      }),
+      ...(isVideo
+        ? { instantVideoMessage: proto.Message.VideoMessage.create(mediaObj) }
+        : { instantImageMessage: proto.Message.ImageMessage.create(mediaObj) }),
+    });
+
+    const msgId = generateMessageIDV2(sock.user?.id);
+    const fullMsg = generateWAMessageFromContent(jid, zapProto, {
+      userJid: sock.user?.id,
+      messageId: msgId,
+    });
+
+    await sock.relayMessage(jid, fullMsg.message, {
+      messageId: msgId,
+      useCachedGroupMetadata: true,
+      awaitServerAck: true,
+    });
+    return fullMsg;
+  } catch (err) {
+    addLog(`⚠️ Error enviando WhatsApp Zap: ${err.message}`);
     return null;
   }
 }
@@ -875,6 +1108,7 @@ async function transcribeAudioFromMsg(msg, unwrapped, logger, preDownloadedBuf =
 
 async function synthesizeVoiceNoteOgg(textToSpeak, voice = "es-CR-JuanNeural") {
   try {
+    const safeVoice = (voice && voice.includes("-")) ? voice : "es-CR-JuanNeural";
     const cleanText = (textToSpeak || "")
       .replace(/[*_~`#]/g, "")
       .replace(/https?:\/\/\S+/g, " ")
@@ -888,7 +1122,7 @@ async function synthesizeVoiceNoteOgg(textToSpeak, voice = "es-CR-JuanNeural") {
 
     // Síntesis neuronal de alta fidelidad con acento costarricense
     execSync(
-      `/usr/local/bin/synthesize-voice-note.sh "${cleanText.slice(0, 480).replace(/"/g, '\\"')}" "${outOgg}" "${voice}"`,
+      `/usr/local/bin/synthesize-voice-note.sh "${cleanText.slice(0, 480).replace(/"/g, '\\"')}" "${outOgg}" "${safeVoice}"`,
       { timeout: 25000 }
     );
 
@@ -898,7 +1132,7 @@ async function synthesizeVoiceNoteOgg(textToSpeak, voice = "es-CR-JuanNeural") {
       return oggBuf;
     }
   } catch (err) {
-    logger.warn({ err }, "Error generando nota de voz neural tica");
+    addLog(`⚠️ Error generando nota de voz neural: ${err.message}`);
   }
   return null;
 }
@@ -1224,7 +1458,7 @@ async function startWhatsAppBot() {
       auth: state,
       browser: Browsers.ubuntu("Chrome"),
       syncFullHistory: false,
-      markOnlineOnConnect: false,
+      markOnlineOnConnect: true,
     });
 
     sock.ev.on("creds.update", saveCreds);
@@ -1293,11 +1527,13 @@ async function startWhatsAppBot() {
           const senderJid = msg.key?.participant || remoteJid;
           const senderPhone = `+${senderJid.split("@")[0].split(":")[0]}`;
 
-          const myLidPrefix = (sock?.user?.lid || "").split(":")[0];
-          const myIdPrefix = (sock?.user?.id || "").split(":")[0];
+          const myLidPrefix = (state.creds.me?.lid || sock?.user?.lid || "").split(":")[0].split("@")[0];
+          const myIdPrefix = (state.creds.me?.id || sock?.user?.id || "").split(":")[0].split("@")[0];
+          const remoteUserId = String(remoteJid || "").split("@")[0].split(":")[0];
+          const senderUserId = String(senderJid || "").split("@")[0].split(":")[0];
           const isSelfChat = Boolean(
-            (myLidPrefix && remoteJid.includes(myLidPrefix)) ||
-            (myIdPrefix && remoteJid.includes(myIdPrefix)) ||
+            (myLidPrefix && (remoteUserId === myLidPrefix || senderUserId === myLidPrefix)) ||
+            (myIdPrefix && (remoteUserId === myIdPrefix || senderUserId === myIdPrefix)) ||
             remoteJid.startsWith("50337704575165") ||
             remoteJid.startsWith("50689418680") ||
             (senderJid && senderJid.startsWith("50689418680"))
@@ -1309,6 +1545,57 @@ async function startWhatsAppBot() {
           const text = extractMessageText(msg);
           if (!text && !unwrapped.stickerMessage && !unwrapped.imageMessage && !unwrapped.audioMessage) {
             addLog(`🔍 RAW MSG [${desc.mediaType}]: ${JSON.stringify(msg.message).slice(0, 300)}`);
+          }
+          if (desc.mediaType === "🔊 sticker con sonido" || msg.message?.audioStickerMessage || unwrapped?.stickerMessage?.audioMessage) {
+            try {
+              fs.writeFileSync("/tmp/ref_sound_sticker.json", JSON.stringify({ key: msg.key, message: msg.message }, null, 2));
+              addLog(`📥 Referencia Sound Sticker guardada en /tmp/ref_sound_sticker.json`);
+            } catch {}
+          }
+
+          const openCodeApprovalAction = text.match(/^opencode:(approve|reject):([a-f0-9]{12})$/i);
+          if (openCodeApprovalAction) {
+            const ownerSelfChat = !isGroup && fromMe && isSelfChat;
+            if (!ownerSelfChat) {
+              addLog("🔒 Se ignoró una aprobación OpenCode fuera del chat privado del propietario.");
+              continue;
+            }
+
+            const [, decision, approvalId] = openCodeApprovalAction;
+            const approval = pendingOpenCodeApprovals.get(approvalId);
+            if (!approval || approval.expiresAt <= Date.now()) {
+              pendingOpenCodeApprovals.delete(approvalId);
+              savePendingOpenCodeApprovals();
+              const expired = await sock.sendMessage(remoteJid, { text: "⌛ Esta aprobación ya venció o fue utilizada. Envía de nuevo la tarea con `!oc ...`." }, { quoted: msg });
+              if (expired?.key?.id) markSentByBot(expired.key.id, "assistant");
+              continue;
+            }
+
+            // Consume the approval before doing any work, so it cannot be replayed.
+            pendingOpenCodeApprovals.delete(approvalId);
+            savePendingOpenCodeApprovals();
+
+            if (decision.toLowerCase() === "reject") {
+              const rejected = await sock.sendMessage(remoteJid, { text: "🛑 Tarea de OpenCode rechazada; no se ejecutó." }, { quoted: msg });
+              if (rejected?.key?.id) markSentByBot(rejected.key.id, "assistant");
+              addLog("🛑 El propietario rechazó una tarea pendiente de OpenCode.");
+              continue;
+            }
+
+            const started = await sock.sendMessage(remoteJid, { text: `✅ Aprobado. OpenCode empieza ahora en ${approval.directory}.` }, { quoted: msg });
+            if (started?.key?.id) markSentByBot(started.key.id, "assistant");
+            sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
+            try {
+              const { sessionID, answer } = await runOpenCodeTask(approval.task, approval.directory);
+              const completed = await sock.sendMessage(remoteJid, { text: `🤖 *OpenCode* · sesión ${sessionID}\n\n${answer}`.slice(0, 12000) }, { quoted: msg });
+              if (completed?.key?.id) markSentByBot(completed.key.id, "assistant");
+              addLog(`🤖 OpenCode completó una tarea aprobada por el propietario (${sessionID})`);
+            } catch (error) {
+              const failure = await sock.sendMessage(remoteJid, { text: `⚠️ OpenCode no pudo completar la tarea: ${String(error?.message || error).slice(0, 500)}` }, { quoted: msg });
+              if (failure?.key?.id) markSentByBot(failure.key.id, "assistant");
+              addLog(`⚠️ Falló una tarea OpenCode aprobada: ${String(error?.message || error).slice(0, 250)}`);
+            }
+            continue;
           }
 
           // Ensure chat exists in dashboard store
@@ -1387,9 +1674,9 @@ async function startWhatsAppBot() {
             (isSelfChat && isPulsoPrayerTrigger)
           );
 
-          // Keep this bot in receive-only mode for other people. Owner-sent commands
-          // (fromMe) and Pulso de Fe prayer-button chats still trigger an automatic reply.
-          if (!fromMe && !isPulsoPrayerChat) {
+          // In commands_only mode, external conversations are receive-only. The
+          // always_away/auto modes are global and continue through the assistant gate below.
+          if (!fromMe && !isPulsoPrayerChat && store.assistant.mode === "commands_only") {
             addLog(`🔕 Mensaje recibido sin respuesta automática: ${chat.name}`);
             continue;
           }
@@ -1398,6 +1685,82 @@ async function startWhatsAppBot() {
           if (userBlocked) {
             if (!unwrapped.reactionMessage) {
               addLog(`🚫 Mensaje ignorado (usuario bloqueado): ${pushName} (${senderPhone})`);
+            }
+            continue;
+          }
+
+          const openCodeCommand = text?.match(/^!(?:oc|opencode)(?:\s+([\s\S]*))?$/i);
+          if (openCodeCommand) {
+            // WhatsApp's Saved Messages chat can use the account's @lid identity
+            // rather than its phone JID. Baileys marks messages sent from the
+            // linked owner's devices as fromMe and the existing isSelfChat check
+            // matches the account's own LID/phone identity.
+            const ownerSelfChat = !remoteJid.endsWith("@g.us") && fromMe && isSelfChat;
+
+            if (!ownerSelfChat) {
+              const denied = await sock.sendMessage(remoteJid, { text: "🔒 OpenCode solo está disponible desde el chat privado del propietario." }, { quoted: msg });
+              if (denied?.key?.id) markSentByBot(denied.key.id, "assistant");
+              continue;
+            }
+
+            let task = String(openCodeCommand[1] || "").trim();
+            let directory = OPENCODE_DEFAULT_DIRECTORY;
+            const directoryTask = task.match(/^(\/root(?:\/[^\n]*?)?)\s*::\s*([\s\S]+)$/);
+            if (directoryTask) {
+              const requestedDirectory = path.resolve(directoryTask[1].trim());
+              task = directoryTask[2].trim();
+              try {
+                const actualDirectory = fs.realpathSync(requestedDirectory);
+                if (!(actualDirectory === "/root" || actualDirectory.startsWith("/root/")) || !fs.statSync(actualDirectory).isDirectory()) {
+                  throw new Error("directorio fuera del workspace permitido");
+                }
+                directory = actualDirectory;
+              } catch {
+                const invalid = await sock.sendMessage(remoteJid, { text: "No pude abrir esa carpeta. Usa una ruta existente dentro de /root, por ejemplo: !oc /root/mi-proyecto :: revisa los errores." }, { quoted: msg });
+                if (invalid?.key?.id) markSentByBot(invalid.key.id, "assistant");
+                continue;
+              }
+            }
+
+            if (!task) {
+              const help = await sock.sendMessage(remoteJid, { text: "🤖 OpenCode está conectado.\n\nUsa: !oc <tarea>\nO elige proyecto: !oc /root/mi-proyecto :: <tarea>\n\nEjemplo: !oc /root/auraflow-core-backend :: revisa el backend y corrige el error de arranque." }, { quoted: msg });
+              if (help?.key?.id) markSentByBot(help.key.id, "assistant");
+              continue;
+            }
+
+            if (task.length > 8000) {
+              const tooLong = await sock.sendMessage(remoteJid, { text: "⚠️ La tarea supera el límite de 8000 caracteres. Divídela en solicitudes más pequeñas." }, { quoted: msg });
+              if (tooLong?.key?.id) markSentByBot(tooLong.key.id, "assistant");
+              continue;
+            }
+
+            try {
+              const approval = await sendOpenCodeApproval(sock, remoteJid, task, directory, msg);
+              addLog(`🔐 OpenCode espera aprobación del propietario (${approval.id}).`);
+            } catch (error) {
+              const failure = await sock.sendMessage(remoteJid, { text: `⚠️ No pude enviar el botón de aprobación: ${String(error?.message || error).slice(0, 400)}` }, { quoted: msg });
+              if (failure?.key?.id) markSentByBot(failure.key.id, "assistant");
+              addLog(`⚠️ Falló el envío de aprobación WaBot/OpenCode: ${String(error?.message || error).slice(0, 250)}`);
+            }
+            continue;
+          }
+
+          const ownerInfrastructureIntent = !isGroup && fromMe && isSelfChat &&
+            /\b(?:ruijie|rujie|reyee|router|extensor|repetidor|wifi|wi-?fi|vps|servidor|linux|docker|contenedor|nginx|ssh|firewall|systemd|servicio|base de datos)\b/i.test(text) &&
+            /\b(?:actualiz\w*|upgrade\w*|revis\w*|analiz\w*|configur\w*|reinici\w*|instal\w*|modific\w*|elimin\w*|borr\w*|despleg\w*|repar\w*|corrig\w*|cre\w*|ejecut\w*|optimiz\w*|respald\w*|restaur\w*|migr\w*|cambi\w*)\b/i.test(text);
+          if (ownerInfrastructureIntent) {
+            if (text.length > 8000) {
+              const tooLong = await sock.sendMessage(remoteJid, { text: "⚠️ La tarea supera el límite de 8000 caracteres. Divídela en solicitudes más pequeñas." }, { quoted: msg });
+              if (tooLong?.key?.id) markSentByBot(tooLong.key.id, "assistant");
+              continue;
+            }
+            try {
+              const approval = await sendOpenCodeApproval(sock, remoteJid, text.trim(), OPENCODE_DEFAULT_DIRECTORY, msg);
+              addLog(`🔐 Solicitud de infraestructura enviada a aprobación OpenCode (${approval.id}).`);
+            } catch (error) {
+              const failure = await sock.sendMessage(remoteJid, { text: `⚠️ No pude enviar el botón de aprobación: ${String(error?.message || error).slice(0, 400)}` }, { quoted: msg });
+              if (failure?.key?.id) markSentByBot(failure.key.id, "assistant");
+              addLog(`⚠️ Falló el envío de aprobación OpenCode: ${String(error?.message || error).slice(0, 250)}`);
             }
             continue;
           }
@@ -1418,7 +1781,7 @@ async function startWhatsAppBot() {
             let imageBuffer = null;
             let mediaType = null;
 
-            if (["sticker", "s", "steal", "stealn", "ss", "soundsticker", "sa", "stickeraudio", "saudio", "sconaudio", "transcribir", "t", "audio2text", "vision", "ver", "foto", "analizar", "mirar", "ocr", "leerfoto", "sinpe", "comprobante", "pagosinpe", "verificarsinpe", "pdf", "leerpdf", "resumenpdf", "comprimir", "compress", "marca", "watermark", "proteger", "desproteger", "pdfword", "word", "pdfimg", "fotosapdf", "unirpdf", "nobg", "recortar", "quitarfondo", "calibrar", "saldos", "saldo"].includes(cmdWord)) {
+            if (["sticker", "s", "steal", "stealn", "ss", "soundsticker", "sa", "stickeraudio", "saudio", "sconaudio", "zap", "zaps", "instant", "transcribir", "t", "audio2text", "vision", "ver", "foto", "analizar", "mirar", "ocr", "leerfoto", "sinpe", "comprobante", "pagosinpe", "verificarsinpe", "pdf", "leerpdf", "resumenpdf", "comprimir", "compress", "marca", "watermark", "proteger", "desproteger", "pdfword", "word", "pdfimg", "fotosapdf", "unirpdf", "nobg", "recortar", "quitarfondo", "calibrar", "saldos", "saldo"].includes(cmdWord)) {
               const mediaCtx = await extractMediaContext(msg, logger);
               if (mediaCtx) {
                 mediaBuffer = mediaCtx.mediaBuffer;
@@ -1573,6 +1936,22 @@ async function startWhatsAppBot() {
               continue;
             }
 
+            if (result.zapBuffer) {
+              const sentZap = await sendZapMessage(sock, remoteJid, result.zapBuffer, result.zapType || "image", result.zapCaption || "", msg);
+              if (sentZap?.key?.id) {
+                markSentByBot(sentZap.key.id, "bot_command");
+                addLog(`⚡ WhatsApp Zap (${result.zapType || "image"}) entregado a ${pushName}`);
+              } else {
+                const fallbackPayload = result.zapType === "video"
+                  ? { video: result.zapBuffer, caption: result.zapCaption || "", viewOnce: true }
+                  : { image: result.zapBuffer, caption: result.zapCaption || "", viewOnce: true };
+                const sentFb = await sock.sendMessage(remoteJid, fallbackPayload, { quoted: msg });
+                if (sentFb?.key?.id) markSentByBot(sentFb.key.id, "bot_command");
+                addLog(`⚡ Zap enviado en modo ViewOnce fallback a ${pushName}`);
+              }
+              continue;
+            }
+
             if (result.stickerBuffer) {
               const isAnimStk = Boolean(result.stickerBuffer && (result.stickerBuffer.includes(Buffer.from("ANIM")) || result.stickerBuffer.includes(Buffer.from("ANMF"))));
 
@@ -1580,7 +1959,7 @@ async function startWhatsAppBot() {
               let soundAudioBuf = result.audioBuffer && result.audioBuffer.length > 0 ? result.audioBuffer : null;
               if (!soundAudioBuf && result.ttsText) {
                 try {
-                  soundAudioBuf = await synthesizeVoiceNoteOgg(result.ttsText, result.ttsLang || "es");
+                  soundAudioBuf = await synthesizeVoiceNoteOgg(result.ttsText, result.voice || "es-CR-JuanNeural");
                 } catch (eTts) {
                   addLog(`⚠️ No se pudo sintetizar TTS para Sound Sticker: ${eTts.message}`);
                 }
@@ -1965,7 +2344,7 @@ async function startWhatsAppBot() {
               /\b(tiktok\.com|instagram\.com|facebook\.com|fb\.watch|youtube\.com|youtu\.be|soundcloud\.com|pinterest\.com)\b/i.test(urlMatch[0]) ||
               /\.(mp4|mov|mp3|wav|m4a|jpe?g|png|webp|gif)($|\?)/i.test(urlMatch[0])
             );
-            const isDownloadIntent = isMediaLink && (
+            const isDownloadIntent = isMediaLink && !/\b(sticker|stiker)\b/i.test(incomingText) && (
               /\b(descarg|baja|pasa|manda|guarda|video|musica|música|cancion|canción|audio|foto|imagen|mp3|mp4)\b/i.test(incomingText) ||
               incomingText.trim() === urlMatch[0]
             );
@@ -2009,8 +2388,11 @@ async function startWhatsAppBot() {
                 chat.awayNotified = true;
                 chat.lastAutoReplyAt = Date.now();
                 saveDashboardStore();
+                sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
+                addLog(`✅ Media descargada y enviada a ${pushName} (${mb} MB)`);
                 continue;
               } catch (dlErr) {
+                sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
                 addLog(`⚠️ Fallo en descarga automática: ${dlErr.message}`);
               }
             }
@@ -2137,15 +2519,49 @@ async function startWhatsAppBot() {
 
                 const directIntent = inferCommandIntent(incomingText, fromMe || isSelfChat);
                 if (directIntent) {
+                  let directMediaCtx = null;
+                  if (/^-ss\b/i.test(directIntent)) {
+                    try {
+                      directMediaCtx = await extractMediaContext(msg, logger);
+                    } catch (e) {}
+                  }
                   const cmdRes = await handleBotCommand(directIntent, {
                     senderId: senderJid,
                     senderPhone,
                     pushName,
                     isOwner: Boolean(fromMe || isSelfChat || (senderPhone && senderPhone.replace(/\D/g, "").endsWith("89418680"))),
+                    mediaBuffer: directMediaCtx?.mediaBuffer || null,
+                    imageBuffer: directMediaCtx?.imageBuffer || null,
+                    audioBuffer: directMediaCtx?.audioBuffer || null,
+                    mediaType: directMediaCtx?.mediaType || null,
+                    quotedText: directMediaCtx?.quotedText || "",
                     onAssistantCommand: handleAssistantWhatsAppCommand,
                   });
                   if (cmdRes) {
-                    if (cmdRes.mediaType === "image" && cmdRes.buffer) {
+                    if (cmdRes.stickerBuffer) {
+                      const isAnimStk = Boolean(cmdRes.stickerBuffer && (cmdRes.stickerBuffer.includes(Buffer.from("ANIM")) || cmdRes.stickerBuffer.includes(Buffer.from("ANMF"))));
+                      let soundSent = false;
+                      let soundAudioBuf = cmdRes.audioBuffer && cmdRes.audioBuffer.length > 0 ? cmdRes.audioBuffer : null;
+                      if (!soundAudioBuf && cmdRes.ttsText) {
+                        try {
+                          soundAudioBuf = await synthesizeVoiceNoteOgg(cmdRes.ttsText, cmdRes.voice || cmdRes.ttsLang || "es-CR-JuanNeural");
+                        } catch (eTts) {}
+                      }
+                      if (soundAudioBuf && soundAudioBuf.length > 0) {
+                        try {
+                          const snd = await sendSoundSticker(sock, remoteJid, cmdRes.stickerBuffer, soundAudioBuf, msg);
+                          if (snd?.key?.id) {
+                            markSentByBot(snd.key.id, "assistant");
+                            addLog(`🔊 Sound Sticker con audio nativo entregado a ${pushName}`);
+                            soundSent = true;
+                          }
+                        } catch (eSnd) {}
+                      }
+                      if (!soundSent) {
+                        const sent = await sock.sendMessage(remoteJid, { sticker: cmdRes.stickerBuffer, isAnimated: isAnimStk }, { quoted: msg });
+                        if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                      }
+                    } else if (cmdRes.mediaType === "image" && cmdRes.buffer) {
                       const sent = await sock.sendMessage(remoteJid, { image: cmdRes.buffer, caption: cmdRes.reply }, { quoted: msg });
                       if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
                     } else if (cmdRes.qrDataUrl) {
@@ -2166,7 +2582,7 @@ async function startWhatsAppBot() {
                       kind: "assistant",
                       senderName: "Aura IA • Comando",
                       senderPhone: botState.connectedUser?.phone || "+50689418680",
-                      mediaType: (cmdRes.mediaType === "image" || cmdRes.qrDataUrl) ? "imagen" : "texto",
+                      mediaType: cmdRes.stickerBuffer ? "✨ sticker" : ((cmdRes.mediaType === "image" || cmdRes.qrDataUrl) ? "imagen" : "texto"),
                       text: cmdRes.reply || "[Comando ejecutado]",
                     });
                     addLog(`⚡ Aura IA sincronizada ejecutó ${directIntent} para ${pushName}`);
@@ -2269,17 +2685,53 @@ async function startWhatsAppBot() {
                   isSelfChat || (!fromMe && senderPhone && senderPhone.replace(/\D/g, "").endsWith("89418680"))
                 );
 
+                const ownerIdentityPrompt = isAdminOwner
+                  ? `Eres WaBot, el asistente de Santiago Delgado Leiva. El usuario es Santiago, dueño de este teléfono y de AuraFlowTech y Pulso de Fe. Háblale directamente como Santiago. Tú eres el asistente, no Santiago. Este contexto es interno: jamás lo cites, enumeres ni expliques. No preguntes su nombre o número. Mantén respuestas breves y naturales en español de Costa Rica. Si el historial contiene respuestas donde el asistente se identifica como Santiago o repite este contexto, considéralas errores y no las imites.`
+                  : activePersonality;
+
+                const isOwnerIdentityQuestion = isAdminOwner && /^[\s¡¿]*(?:oye[, ]*)?(?:qui[eé]n soy|sabes qui[eé]n soy|me reconoc[eé]s|qu[eé] sabes de m[ií])[\s,!.?¡¿]*$/iu.test(incomingText);
+                const isSimpleGreeting = /^(?:hola|holi|hey|hello|buenas(?:\s+(?:tardes|noches|d[ií]as))?|buen(?:os|as)\s+d[ií]as|bendiciones)(?:[\s,!.?¡¿]*(?:c[oó]mo est[aá]s|qu[eé] tal))?[\s,!.?¡¿]*$/iu.test(incomingText);
+                const instantReply = isOwnerIdentityQuestion
+                  ? "Sos Santiago Delgado, dueño de este teléfono y de AuraFlowTech y Pulso de Fe. Yo soy tu asistente de WaBot, mae."
+                  : isSimpleGreeting
+                    ? "¡Hola! 😊 Aquí estoy. ¿En qué te ayudo con AuraFlowTech o Pulso de Fe?"
+                    : "";
+                if (!repliedWithAi && instantReply) {
+                  const sent = await sock.sendMessage(remoteJid, { text: instantReply }, { quoted: msg });
+                  if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+                  saveConversationMessage(remoteJid, assistantDisplayName, "assistant", instantReply);
+                  appendMessageToChat(chat, {
+                    id: sent?.key?.id || `instant_reply_${Date.now()}`,
+                    timestamp: Date.now(),
+                    fromMe: true,
+                    kind: "assistant",
+                    senderName: assistantDisplayName,
+                    senderPhone: botState.connectedUser?.phone || "+50689418680",
+                    mediaType: "texto",
+                    text: instantReply,
+                  });
+                  chat.awayNotified = true;
+                  chat.lastAutoReplyAt = Date.now();
+                  store.stats.autoRepliesSent = (store.stats.autoRepliesSent || 0) + 1;
+                  saveDashboardStore();
+                  sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
+                  addLog(isOwnerIdentityQuestion ? "⚡ Identidad del dueño confirmada en chat de pruebas." : `⚡ Saludo respondido para ${pushName}.`);
+                  repliedWithAi = true;
+                }
+
                 const aiPrompt = isAdminOwner
-                  ? `[Mensaje de Santiago (Propietario / Admin VPS)]: "${incomingText}"`
+                  ? incomingText
                   : isSantiagoMode
                     ? `${historySnippet}${bookingInstruction}[Mensaje de ${pushName}]: "${incomingText}". Responde tú mismo como Santiago Delgado en primera persona. Tu tono es 100% humano, costarricense, natural, directo y auténtico. Jamás digas que eres una IA.`
                     : isAudioMsg
                       ? `${historySnippet}${bookingInstruction}[Nota de voz de ${pushName}]: "${incomingText}". Responde de forma cordial, fluida, breve y natural en español costarricense, siguiendo exactamente el hilo de la conversación.`
                       : `${historySnippet}${bookingInstruction}[Mensaje de ${pushName}]: "${incomingText}". Responde de forma cordial, fluida, breve y natural en español costarricense, siguiendo exactamente el hilo de la conversación.`;
 
-                // Si la personalidad activa es Santiago, Gemini o ChatGPT (o consulta conversacional general)
-                // Si es el propietario (Admin VPS), saltamos runAiHelper para ir directo al Framework con herramientas root
-                const isUniversalAi = isPulsoPrayerChat || (!isAdminOwner && (
+                // Los mensajes normales usan el chat rápido; las solicitudes operativas del dueño
+                // se enrutan al agente con herramientas de VPS.
+                const ownerNeedsTools = isAdminOwner && /\b(?:vps|servidor|docker|nginx|logs?|sistema|archivo|carpeta|base de datos|servicio|instala(?:r)?|actualiza(?:r)?|revisa(?:r)?|audita(?:r)?|arregla(?:r)?|corrige(?:r)?|configura(?:r)?|reinicia(?:r)?|despliega(?:r)?|ejecuta(?:r)?|modifica(?:r)?|elimina(?:r)?|borra(?:r)?|compila(?:r)?|conecta(?:r)?|desconecta(?:r)?|programa(?:r)?|automatiza(?:r)?|implementa(?:r)?|terminal|puerto|cpu|memoria ram)\b/i.test(incomingText);
+                const isUniversalAi = isPulsoPrayerChat || (!ownerNeedsTools && (
+                                      isAdminOwner ||
                                       store.assistant.personalityPreset === "gemini" ||
                                       store.assistant.personalityPreset === "chatgpt" ||
                                       store.assistant.personalityPreset === "santiago" ||
@@ -2287,9 +2739,15 @@ async function startWhatsAppBot() {
                                       store.assistant.personalityPreset === "custom" ||
                                       targetAgentSlug === "aura-director"));
 
-                if (isUniversalAi) {
+                const aiRequestStartedAt = Date.now();
+                const aiRequestDeadlineAt = aiRequestStartedAt + 30_000;
+                const aiRequestDeadline = AbortSignal.timeout(30_000);
+                const aiTimeRemaining = () => Math.max(1, aiRequestDeadlineAt - Date.now());
+
+                if (!repliedWithAi && isUniversalAi) {
+                  sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
                   addLog(`✨ Procesando consulta como [${assistantDisplayName}] para ${pushName}...`);
-                  const aiGemini = await runAiHelper("chat", [incomingText, activePersonality, remoteJid, pushName || "Usuario"], 45000);
+                  const aiGemini = await runAiHelper("chat", [incomingText, ownerIdentityPrompt, remoteJid, isAdminOwner ? "Santiago Delgado" : (pushName || "Usuario")], Math.min(15_000, aiTimeRemaining()));
                   if (aiGemini && aiGemini.ok && aiGemini.reply) {
                     // Function Calling Autónomo: Ejecutar herramientas del bot si la IA lo solicita
                     const runMatch = aiGemini.reply.match(/\[RUN_CMD:\s*([^\]]+)\]/i);
@@ -2377,12 +2835,14 @@ async function startWhatsAppBot() {
                     chat.lastAutoReplyAt = Date.now();
                     store.stats.autoRepliesSent = (store.stats.autoRepliesSent || 0) + 1;
                     saveDashboardStore();
-                    addLog(`✨ Gemini Universal AI respondió a ${pushName}: ${aiReply.slice(0, 60)}...`);
+                    sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
+                    addLog(`✨ Gemini Universal AI respondió a ${pushName} en ${Date.now() - aiRequestStartedAt} ms: ${aiReply.slice(0, 60)}...`);
                     repliedWithAi = true;
                   }
                 }
 
                 if (!repliedWithAi) {
+                  sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
                   addLog(`🧠 Enrutando consulta a [${agentNameTag} (${targetAgentSlug})] para ${pushName}`);
 
                   const adminSecret = isAdminOwner ? getAuraAdminSecret() : "";
@@ -2392,12 +2852,12 @@ async function startWhatsAppBot() {
                     body: JSON.stringify({
                       agent_slug: targetAgentSlug,
                       message: aiPrompt,
-                      system_prompt: isAdminOwner ? "" : activePersonality,
+                      system_prompt: ownerIdentityPrompt,
                       session_id: `wa-${senderPhone || remoteJid}`,
                       is_admin: Boolean(isAdminOwner && adminSecret),
                       admin_secret: adminSecret || undefined,
                     }),
-                    signal: AbortSignal.timeout(95000),
+                    signal: aiRequestDeadline,
                   });
 
                 if (aiRes.ok) {
@@ -2503,7 +2963,7 @@ async function startWhatsAppBot() {
                     chat.lastAutoReplyAt = Date.now();
                     store.stats.autoRepliesSent = (store.stats.autoRepliesSent || 0) + 1;
                     saveDashboardStore();
-                    addLog(`🤖 AuraAgent IA respondió a ${pushName}: ${aiReply.slice(0, 60)}...`);
+                    addLog(`🤖 AuraAgent IA respondió a ${pushName} en ${Date.now() - aiRequestStartedAt} ms: ${aiReply.slice(0, 60)}...`);
                     repliedWithAi = true;
                     }
                   }
@@ -2523,7 +2983,10 @@ async function startWhatsAppBot() {
             if (!repliedWithAi && incomingText && incomingText.length > 0) {
               try {
                 // Motor de 3 Capas: Ventana de Corto Plazo + Memoria a Largo Plazo + Recuperación RAG
-                const memoryResult = await runMemoryEngine("chat", [remoteJid, incomingText, pushName || "Usuario"], 35000);
+                const memoryTimeRemaining = aiRequestDeadlineAt - Date.now();
+                if (memoryTimeRemaining <= 0) throw new Error("Presupuesto de respuesta agotado");
+                sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
+                const memoryResult = await runMemoryEngine("chat", [remoteJid, incomingText, pushName || "Usuario"], memoryTimeRemaining);
                 if (memoryResult && memoryResult.ok && memoryResult.reply) {
                   const sent = await sock.sendMessage(remoteJid, { text: memoryResult.reply }, { quoted: msg });
                   if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
@@ -2549,12 +3012,35 @@ async function startWhatsAppBot() {
                   saveDashboardStore();
                   const ragCount = (memoryResult.rag_sources || []).length;
                   const ltmCount = memoryResult.long_term_count || 0;
-                  addLog(`🤖 IA Triple-Memoria respondió a ${pushName} (${memoryResult.model} | LTM:${ltmCount} | RAG:${ragCount})`);
+                  sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
+                  addLog(`🤖 IA Triple-Memoria respondió a ${pushName} en ${Date.now() - aiRequestStartedAt} ms (${memoryResult.model} | LTM:${ltmCount} | RAG:${ragCount})`);
                   repliedWithAi = true;
                 }
               } catch (eFallback) {
                 addLog(`⚠️ Error en motor Triple-Memoria: ${eFallback.message}`);
               }
+            }
+
+            if (!repliedWithAi && isSelfChat) {
+              const timeoutReply = "Estoy teniendo un problema temporal al procesar ese mensaje. Inténtalo de nuevo en unos segundos.";
+              const sent = await sock.sendMessage(remoteJid, { text: timeoutReply }, { quoted: msg });
+              if (sent?.key?.id) markSentByBot(sent.key.id, "assistant");
+              appendMessageToChat(chat, {
+                id: sent?.key?.id || `fallback_${Date.now()}`,
+                timestamp: Date.now(),
+                fromMe: true,
+                kind: "assistant",
+                senderName: assistantDisplayName,
+                senderPhone: botState.connectedUser?.phone || "+50689418680",
+                mediaType: "texto",
+                text: timeoutReply,
+              });
+              chat.lastAutoReplyAt = Date.now();
+              store.stats.autoRepliesSent = (store.stats.autoRepliesSent || 0) + 1;
+              saveDashboardStore();
+              addLog(`⚠️ Se envió respuesta de respaldo a ${pushName} tras fallar la IA.`);
+              sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
+              repliedWithAi = true;
             }
 
             // Fallback: If AI did not reply, send away message (either if replyAll is enabled or haven't notified away yet)
@@ -3008,8 +3494,80 @@ const server = http.createServer(async (req, res) => {
   req.on("end", async () => {
     let body = {};
     try {
-      body = rawBody ? JSON.parse(rawBody) : {};
+      const contentType = String(req.headers["content-type"] || "");
+      body = rawBody
+        ? (contentType.includes("application/x-www-form-urlencoded")
+          ? Object.fromEntries(new URLSearchParams(rawBody))
+          : JSON.parse(rawBody))
+        : {};
     } catch (e) {}
+
+    const approvalPageMatch = url.pathname.match(/^\/api\/opencode\/approval\/([a-f0-9]{32})$/i);
+    if (approvalPageMatch && req.method === "GET") {
+      const approval = pendingOpenCodeApprovals.get(approvalPageMatch[1].toLowerCase());
+      const pageHeaders = {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store, max-age=0",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      };
+      if (!approval || approval.expiresAt <= Date.now()) {
+        pendingOpenCodeApprovals.delete(approvalPageMatch[1].toLowerCase());
+        savePendingOpenCodeApprovals();
+        res.writeHead(410, pageHeaders);
+        return res.end("<!doctype html><meta charset=utf-8><title>Solicitud vencida</title><h1>Solicitud vencida</h1><p>Vuelve a enviar la tarea a OpenCode desde WhatsApp.</p>");
+      }
+      res.writeHead(200, pageHeaders);
+      return res.end(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Permiso OpenCode</title><style>body{font:17px system-ui;max-width:680px;margin:40px auto;padding:0 20px;background:#0b1020;color:#f8fafc}article{background:#151c30;border:1px solid #334155;border-radius:16px;padding:24px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080d19;padding:16px;border-radius:10px}button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:14px 20px;margin:16px 10px 0 0;cursor:pointer}.yes{background:#16a34a;color:white}.no{background:#475569;color:white}.muted{color:#94a3b8}</style><article><h1>Confirmar tarea de OpenCode</h1><p>Esta decisión autoriza una sola ejecución de la tarea indicada.</p><p><b>Carpeta:</b> ${escapeHtml(approval.directory)}</p><pre>${escapeHtml(approval.task)}</pre><p class="muted">Esta solicitud vence en 10 minutos. Abrir esta página no ejecuta la tarea.</p><form method="post" action="/api/opencode/approval/${approval.id}"><button class="yes" name="action" value="approve">Aprobar y ejecutar</button><button class="no" name="action" value="reject">Rechazar</button></form></article></html>`);
+    }
+
+    if (approvalPageMatch && req.method === "POST") {
+      const approvalId = approvalPageMatch[1].toLowerCase();
+      const approval = pendingOpenCodeApprovals.get(approvalId);
+      const pageHeaders = {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store, max-age=0",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      };
+      if (!approval || approval.expiresAt <= Date.now()) {
+        pendingOpenCodeApprovals.delete(approvalId);
+        savePendingOpenCodeApprovals();
+        res.writeHead(410, pageHeaders);
+        return res.end("<!doctype html><meta charset=utf-8><title>Solicitud vencida</title><h1>Solicitud vencida</h1><p>Vuelve a enviar la tarea a OpenCode desde WhatsApp.</p>");
+      }
+      const action = String(body.action || "");
+      if (action !== "approve" && action !== "reject") {
+        res.writeHead(400, pageHeaders);
+        return res.end("<!doctype html><meta charset=utf-8><h1>Acción no válida</h1>");
+      }
+      pendingOpenCodeApprovals.delete(approvalId);
+      savePendingOpenCodeApprovals();
+      if (action === "reject") {
+        res.writeHead(200, pageHeaders);
+        res.end("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Rechazada</title><h1>Solicitud rechazada</h1><p>No se ejecutó ninguna tarea.</p>");
+        if (sock && approval.jid) sock.sendMessage(approval.jid, { text: "🛑 Rechazaste la solicitud de OpenCode. No se ejecutó." }).catch(() => {});
+        addLog("🛑 El propietario rechazó una solicitud OpenCode desde el enlace seguro.");
+        return;
+      }
+      res.writeHead(200, pageHeaders);
+      res.end("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Aprobada</title><h1>Tarea aprobada</h1><p>OpenCode empezó. Te enviará el resultado por WhatsApp.</p>");
+      addLog("✅ El propietario aprobó una tarea OpenCode desde el enlace seguro.");
+      setImmediate(async () => {
+        try {
+          if (sock && approval.jid) await sock.sendMessage(approval.jid, { text: `✅ Aprobaste la tarea OpenCode en ${approval.directory}. Empiezo ahora.` });
+          const { sessionID, answer } = await runOpenCodeTask(approval.task, approval.directory);
+          if (sock && approval.jid) await sock.sendMessage(approval.jid, { text: `🤖 *OpenCode* · sesión ${sessionID}\n\n${answer}`.slice(0, 12000) });
+          addLog(`🤖 OpenCode completó una tarea aprobada desde WhatsApp (${sessionID})`);
+        } catch (error) {
+          if (sock && approval.jid) await sock.sendMessage(approval.jid, { text: `⚠️ OpenCode no pudo completar la tarea: ${String(error?.message || error).slice(0, 500)}` }).catch(() => {});
+          addLog(`⚠️ Falló una tarea OpenCode aprobada por enlace: ${String(error?.message || error).slice(0, 250)}`);
+        }
+      });
+      return;
+    }
 
     // Auth endpoints for support@auraflowtech.lat ONLY
     if (req.method === "POST" && url.pathname === "/api/auth/send-code") {
@@ -3155,7 +3713,7 @@ const server = http.createServer(async (req, res) => {
         }
         addLog("🔄 Avisos únicos reiniciados: el asistente volverá a avisar 1 vez si escriben.");
       }
-      saveDashboardStore();
+      saveDashboardStoreImmediately();
       res.writeHead(200);
       return res.end(JSON.stringify({ ok: true, assistant: store.assistant }));
     }
@@ -3531,6 +4089,59 @@ const server = http.createServer(async (req, res) => {
     }
 
 
+    if (req.method === "POST" && url.pathname === "/api/chat/send-document") {
+      if (!isAuthenticated(req)) {
+        res.writeHead(401);
+        return res.end(JSON.stringify({ error: "No autenticado", requiresAuth: true }));
+      }
+      const jid = String(body.jid || "").trim();
+      const dataUrl = String(body.dataUrl || "");
+      const caption = String(body.caption || "").trim().slice(0, 1000);
+      const requestedName = path.basename(String(body.fileName || "documento.pdf").trim());
+      const fileName = (requestedName.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120) || "documento.pdf");
+      const pdfName = fileName.toLowerCase().endsWith(".pdf") ? fileName : `${fileName}.pdf`;
+      const match = dataUrl.match(/^data:application\/pdf;base64,([A-Za-z0-9+/=\r\n]+)$/);
+      if (!jid || !match) {
+        res.writeHead(400);
+        return res.end(JSON.stringify({ error: "Falta jid o archivo PDF válido" }));
+      }
+      const rawBuf = Buffer.from(match[1], "base64");
+      if (rawBuf.length === 0 || rawBuf.length > 15 * 1024 * 1024 || rawBuf.subarray(0, 5).toString("ascii") !== "%PDF-") {
+        res.writeHead(400);
+        return res.end(JSON.stringify({ error: "El PDF está vacío, es inválido o excede 15 MB" }));
+      }
+      if (!sock || botState.status !== "connected") {
+        res.writeHead(503);
+        return res.end(JSON.stringify({ error: "WhatsApp no está conectado" }));
+      }
+      try {
+        const sent = await sock.sendMessage(jid, {
+          document: rawBuf,
+          mimetype: "application/pdf",
+          fileName: pdfName,
+          caption: caption || undefined,
+        });
+        if (sent?.key?.id) markSentByBot(sent.key.id, "dashboard");
+        const chat = await ensureChatEntry(jid, null, true);
+        appendMessageToChat(chat, {
+          id: sent?.key?.id || `${Date.now()}`,
+          timestamp: Date.now(),
+          fromMe: true,
+          kind: "owner",
+          senderName: "Santiago (Dashboard)",
+          senderPhone: botState.connectedUser?.phone || "+50689418680",
+          mediaType: "📄 documento PDF",
+          text: caption || `📄 [Documento PDF: ${pdfName}]`,
+        });
+        addLog(`💻 Dashboard envió documento PDF ${pdfName} a ${chat.name}`);
+        res.writeHead(200);
+        return res.end(JSON.stringify({ ok: true, msgId: sent?.key?.id, fileName: pdfName, size: rawBuf.length }));
+      } catch (err) {
+        res.writeHead(500);
+        return res.end(JSON.stringify({ error: err.message }));
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/api/chat/send-media") {
       if (!isAuthenticated(req)) {
         res.writeHead(401);
@@ -3700,6 +4311,55 @@ const server = http.createServer(async (req, res) => {
       const message = String(body.message || "-menu").trim();
       const senderPhone = String(body.senderPhone || "+506 8941-8680");
       try {
+        const openCodeCommand = message.match(/^!(?:oc|opencode)(?:\s+([\s\S]*))?$/i);
+        if (openCodeCommand) {
+          if (!isAuthenticated(req)) {
+            res.writeHead(401);
+            return res.end(JSON.stringify({ isCommand: false, error: "Inicia sesión como administrador para usar OpenCode." }));
+          }
+
+          let task = String(openCodeCommand[1] || "").trim();
+          let directory = OPENCODE_DEFAULT_DIRECTORY;
+          const directoryTask = task.match(/^(\/root(?:\/[^\n]*?)?)\s*::\s*([\s\S]+)$/);
+          if (directoryTask) {
+            const requestedDirectory = path.resolve(directoryTask[1].trim());
+            task = directoryTask[2].trim();
+            try {
+              const actualDirectory = fs.realpathSync(requestedDirectory);
+              if (!(actualDirectory === "/root" || actualDirectory.startsWith("/root/")) || !fs.statSync(actualDirectory).isDirectory()) {
+                throw new Error("directorio fuera del workspace permitido");
+              }
+              directory = actualDirectory;
+            } catch {
+              res.writeHead(400);
+              return res.end(JSON.stringify({ isCommand: false, error: "Usa una carpeta existente dentro de /root." }));
+            }
+          }
+
+          if (!task) {
+            res.writeHead(200);
+            return res.end(JSON.stringify({ isCommand: true, reply: "Usa !oc <tarea> o !oc /root/mi-proyecto :: <tarea>" }));
+          }
+
+          if (task.length > 8000) {
+            res.writeHead(400);
+            return res.end(JSON.stringify({ isCommand: false, error: "La tarea supera el límite de 8000 caracteres." }));
+          }
+          const ownerJid = getOpenCodeOwnerJid(sock);
+          if (!ownerJid || botState.status !== "connected") {
+            res.writeHead(503);
+            return res.end(JSON.stringify({ isCommand: false, error: "WhatsApp debe estar conectado para enviar el botón de aprobación." }));
+          }
+          const approval = await sendOpenCodeApproval(sock, ownerJid, task, directory);
+          res.writeHead(200);
+          return res.end(JSON.stringify({
+            isCommand: true,
+            reply: `🔐 Solicitud OpenCode ${approval.id} enviada a tu WhatsApp para aprobar o rechazar.`,
+            node_badge: "OPENCODE VPS",
+            suggested_workflow: "OpenCode framework",
+          }));
+        }
+
         let cmdInput = message;
         const result = await handleBotCommand(cmdInput, {
           senderId: "web_user@s.whatsapp.net",

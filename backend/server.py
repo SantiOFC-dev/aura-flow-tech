@@ -96,7 +96,7 @@ def notify_whatsapp_owner(text: str) -> bool:
 
 
 def record_auraflow_visit(
-    ip: str, ua: str, ruta: str = "/", fuente: str = "directo", accion: str = "Visita a la Portada", extra_device: str = ""
+    ip: str, ua: str, ruta: str = "/", fuente: str = "directo", accion: str = "Visita a la Portada", extra_device: str = "", is_owner: bool = False
 ) -> dict[str, Any]:
     clean_ip = ip.strip()
     if clean_ip.startswith("::ffff:"):
@@ -125,8 +125,14 @@ def record_auraflow_visit(
     ubicacion = f"{geo.get('city', '')}, {geo.get('country', '')}".strip(", ") or "Costa Rica / Web"
     created_at = datetime.now().isoformat()
 
+    is_new_visitor = False
     try:
         conn = get_connection()
+        prev = conn.execute(
+            "SELECT 1 FROM visitas_auraflow WHERE ip = ? OR visitor_hash = ? LIMIT 1",
+            (clean_ip, visitor_hash),
+        ).fetchone()
+        is_new_visitor = prev is None
         conn.execute(
             """INSERT INTO visitas_auraflow
                (visitor_hash, ip, ruta, fuente, dispositivo, navegador, ubicacion, accion, created_at)
@@ -138,16 +144,15 @@ def record_auraflow_visit(
     except Exception as err:
         pass
 
-    # Telegram Alert Triggering
-    now_ts = datetime.now().timestamp()
-    last_ts = RECENT_NOTIFIED_VISITORS.get(visitor_hash, 0)
-    is_key_action = any(k in accion.lower() for k in ["cotiz", "chat", "contacto", "servicio", "factur", "click", "clic"])
-    if (now_ts - last_ts > 900) or is_key_action:
-        RECENT_NOTIFIED_VISITORS[visitor_hash] = now_ts
-        who = f"Visitante #{visitor_hash[:6]}"
+    # Telegram Alert Triggering: SOLO visitantes nuevos (excluyendo IPs propias/admin y bots)
+    owner_ips = {"127.0.0.1", "::1", "207.180.254.85", "186.151.98.193"}
+    is_bot_ua = any(b in ua_lower for b in ["bot", "crawler", "spider", "curl", "uptime", "censys", "facebookexternalhit"])
+    if is_new_visitor and (clean_ip not in owner_ips) and not is_bot_ua and not is_owner:
+        RECENT_NOTIFIED_VISITORS[visitor_hash] = datetime.now().timestamp()
+        who = f"Nuevo Visitante #{visitor_hash[:6]}"
         isp_txt = f" ({geo.get('isp')})" if geo.get("isp") else ""
         tg_msg = (
-            f"⚡ *Radar AuraFlow Tech*\n"
+            f"⚡ *Radar AuraFlow Tech — Nuevo Usuario*\n"
             f"👤 *Quién:* {who}\n"
             f"⚡ *Acción:* {accion}\n"
             f"📄 *Ruta:* {ruta}\n"
@@ -383,7 +388,7 @@ def send_welcome_materials_worker(contacto: str, nombre: str = "Visitante Web") 
 
             smtp_user = "support@auraflowtech.lat"
             smtp_pass = os.environ.get("ADMIN_SMTP_PASS", "")
-            smtp_host = "mail.spacemail.com"
+            smtp_host = "mail.auraflowtech.lat"
             smtp_port = 465
 
             subject = "⚡ ¡Bienvenido a AuraFlow Tech! — Soluciones en Software, IA & Facturación v4.4"
@@ -594,70 +599,78 @@ def compute_wabot_response(message: str) -> dict:
 
     msg_lower = msg_clean.lower()
 
-    if any(k in msg_lower for k in ["factura", "hacienda", "4.4", "cabys", "clave", "xml", "iva", "tiquete"]):
+    if any(k in msg_lower for k in ["bot", "whatsapp", "telegram", "agente", "ia", "automatiz", "lead", "crm", "sheet"]):
         return {
             "reply": (
-                "✅ **Módulo Factura CR v4.4 (fac.auraflowtech.lat) Sincronizado**\n\n"
-                "Nuestro motor ERP emite comprobantes 100% homologados con el Ministerio de Hacienda de Costa Rica:\n"
-                "• **Clave Numérica de 50 dígitos** y Consecutivo de 20 dígitos automáticos.\n"
-                "• **Catálogo CABYS integrado** y tarifas de **IVA Ley 9635** (13% general, 4% salud/clínicas, 2% educación/medicamentos, 1% canasta básica).\n"
-                "• **Firma XAdES-EPES y XML v4.4** enviados en tiempo real con acuse instantáneo por WhatsApp y correo."
+                "Agentes IA y Automatización 24/7 — AuraFlow Tech\n\n"
+                "Diseñamos asistentes inteligentes para WhatsApp y Telegram entrenados con la información real de tu negocio:\n"
+                "• Atención 24/7, comprensión de notas de voz y calificación de clientes.\n"
+                "• Agendamiento automático de citas y recordatorios.\n"
+                "• Integración directa con CRM, correos, Google Sheets y APIs internas.\n\n"
+                "Puedes agendar un diagnóstico de 15 min en cal.com/santidelgados/15min o escribir directo al +506 8941-8680."
             ),
-            "suggested_workflow": "WaBot IA 24/7 + Emisión Automática Factura CR v4.4",
-            "estimated_savings_hrs": "140 hrs / mes",
-            "node_badge": "NODO 02 • HACIENDA v4.4",
+            "suggested_workflow": "Agente IA WhatsApp/Telegram + Agenda y CRM",
+            "estimated_savings_hrs": "120+ hrs / mes",
+            "node_badge": "PILAR 01 • AGENTES IA",
         }
 
-    if any(k in msg_lower for k in ["precio", "plan", "costo", "cuanto", "cuánto", "mensualidad", "colones", "cotizar"]):
+    if any(k in msg_lower for k in ["software", "web", "app", "saas", "panel", "api", "pos", "medida", "plataforma", "factura"]):
         return {
             "reply": (
-                "📊 **Planes AuraFlow Tech Costa Rica (`auraflowtech.lat`)**:\n\n"
-                "1. **Plan Emprendedor / Factura CR v4.4 (₡18,500 / mes o $36):** Emisión ilimitada de Facturas y Tiquetes v4.4, catálogo CABYS, IVA Ley 9635 y acceso con AuraFlow ID.\n"
-                "2. **Plan PYME Pro: WaBot IA 24/7 + Factura v4.4 (₡49,500 / mes o $95):** Bot de WhatsApp con IA 24/7, AuraFlow Builder, CRM Kanban, Club de Lealtad y Facturación automática.\n"
-                "3. **Plan Ecosistema Cloud / Clínicas & Empresas (₡95,000 / mes o $185):** Multi-sucursal, Agenda Médica (IVA 4%), POS Inventario, Radio PTT GPS y soporte directo con el Ing. Santiago Delgado Leiva."
+                "Software Web y Plataformas a Medida — AuraFlow Tech\n\n"
+                "Construimos sistemas adaptados a tu operación real sin soluciones genéricas:\n"
+                "• Paneles administrativos, portales SaaS y APIs REST seguras.\n"
+                "• Sistemas POS, control de roles/usuarios y facturación bajo demanda.\n"
+                "• Arquitectura rápida y lista para escritorio y móvil.\n\n"
+                "Agenda una sesión de alcance en cal.com/santidelgados/software-a-medida o escríbenos por WhatsApp (+506 8941-8680)."
             ),
-            "suggested_workflow": "WaBot IA 24/7 + Emisión Automática Factura CR v4.4",
-            "estimated_savings_hrs": "180 hrs / mes",
-            "node_badge": "PLANES COSTA RICA",
+            "suggested_workflow": "Plataforma Web Full-Stack + API Segura",
+            "estimated_savings_hrs": "Operación centralizada",
+            "node_badge": "PILAR 02 • SOFTWARE A MEDIDA",
         }
 
-    if any(k in msg_lower for k in ["clinica", "clínica", "cita", "salud", "doctor", "odontolog", " médico", "medico"]):
+    if any(k in msg_lower for k in ["cloud", "vps", "servidor", "linux", "docker", "seguridad", "blind", "vpn", "wireguard", "red", "isp", "ftth", "netscan"]):
         return {
             "reply": (
-                "🏥 **AuraFlow Salud & Clínicas (`clinica.auraflowtech.lat`)**:\n\n"
-                "• **Agenda Automatizada 24/7 por WhatsApp:** El paciente consulta horarios, reserva cita y recibe recordatorios automáticos.\n"
-                "• **Facturación Médica v4.4 (IVA 4%):** Aplica automáticamente el código CABYS de servicios de salud y la tarifa reducida del **4% de IVA (Ley 9635)** al pagar con tarjeta o SINPE Móvil."
+                "Cloud, Redes y Ciberseguridad — AuraFlow Tech\n\n"
+                "Blindamos y operamos infraestructura crítica para empresas e ISPs:\n"
+                "• Endurecimiento de servidores Linux y Docker (SSH por llave, UFW, Fail2ban, TLS).\n"
+                "• VPN privadas (WireGuard), backups automáticos diarios y monitoreo 24/7.\n"
+                "• Telemetría de latencia y diagnóstico de redes FTTH/ISP con NetScan Cloud.\n\n"
+                "Reserva una revisión técnica de 30 min en cal.com/santidelgados/30min."
             ),
-            "suggested_workflow": "Agenda Médica Clínicas CR + Recordatorio WhatsApp + IVA 4%",
-            "estimated_savings_hrs": "160 hrs / mes",
-            "node_badge": "NODO SALUD CR · IVA 4%",
+            "suggested_workflow": "VPS Hardening + VPN WireGuard + Monitoreo 24/7",
+            "estimated_savings_hrs": "99.9% Disponibilidad",
+            "node_badge": "PILAR 03 • CLOUD & SEGURIDAD",
         }
 
-    if any(k in msg_lower for k in ["sso", "cuenta", "login", "acceso", "codigo", "código", "id", "subdominio", "radio", "ptt"]):
+    if any(k in msg_lower for k in ["cita", "agendar", "llamada", "reunion", "reunión", "precio", "cotiz", "costo", "whatsapp", "contacto"]):
         return {
             "reply": (
-                "🔐 **AuraFlow ID Cloud SSO (`id.auraflowtech.lat`)**:\n\n"
-                "Con **1 sola cuenta unificada** accedes a los **16 subdominios activos** (`fac`, `bot`, `crm`, `pos`, `radio`, `openclaw`, `panel`, `admin`, etc.).\n"
-                "• Seguridad **SSL TLS 1.3** y verificación mediante código de **6 dígitos** enviado desde `support@auraflowtech.lat`."
+                "Atención directa con el Ing. Santiago Delgado Leiva\n\n"
+                "• Diagnóstico Rápido (15 min): https://cal.com/santidelgados/15min\n"
+                "• Consultoría IA & Cloud (30 min): https://cal.com/santidelgados/30min\n"
+                "• Proyecto a Medida (45 min): https://cal.com/santidelgados/software-a-medida\n"
+                "• WhatsApp Directo: +506 8941-8680\n"
+                "• Correo: support@auraflowtech.lat"
             ),
-            "suggested_workflow": "AuraFlow ID Cloud SSO & Verificación 6 Dígitos",
-            "estimated_savings_hrs": "100% SSO Unificado",
-            "node_badge": "NODO 03 • SSO CLOUD",
+            "suggested_workflow": "Diagnóstico Directo con Ingeniería",
+            "estimated_savings_hrs": "Respuesta inmediata",
+            "node_badge": "AGENDA DIRECTA",
         }
 
     return {
         "reply": (
-            "🤖 **¡Hola! Soy el Agente WaBot IA 24/7 de AuraFlow Tech (`auraflowtech.lat`)**.\n\n"
-            "Operamos desde la **Zona Sur para todo Costa Rica** bajo la dirección del **Ing. Santiago Delgado Leiva**.\n"
-            "Puedo ayudarte a probar en vivo:\n"
-            "• **Nodo 01 (AuraFlow Builder):** Flujos visuales de WhatsApp y bots autónomos 24/7.\n"
-            "• **Nodo 02 (Factura CR v4.4):** Emisión de comprobantes con Clave de 50 dígitos, CABYS e IVA Ley 9635.\n"
-            "• **Nodo 03 (AuraFlow ID Cloud):** Cuenta única SSO para nuestros 16 subdominios activos.\n\n"
-            "Pregúntame por *precios en colones*, *Factura CR v4.4*, *clínicas* o prueba el emisor de facturas arriba."
+            "Hola, soy el Asistente IA de AuraFlow Tech (auraflowtech.lat).\n\n"
+            "Trabajamos en 3 pilares principales para Costa Rica y Latinoamérica:\n"
+            "1. Agentes IA & Automatización (bots de WhatsApp/Telegram 24/7, citas, reportes y CRM).\n"
+            "2. Software Web & Plataformas a Medida (paneles, portales SaaS, APIs y POS).\n"
+            "3. Cloud, Redes & Ciberseguridad (servidores Linux/Docker blindados, VPN WireGuard y monitoreo 24/7).\n\n"
+            "Cuéntame qué necesitas construir o automatizar, o agenda una llamada de 15 min en cal.com/santidelgados/15min."
         ),
-        "suggested_workflow": "WaBot IA 24/7 + Emisión Automática Factura CR v4.4",
-        "estimated_savings_hrs": "150 - 320 hrs / mes",
-        "node_badge": "AURAFLOW CLOUD ECOSYSTEM",
+        "suggested_workflow": "Diagnóstico AuraFlow Tech",
+        "estimated_savings_hrs": "Soporte 24/7",
+        "node_badge": "AURAFLOW TECH",
     }
 
 
@@ -1578,7 +1591,9 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
             fuente = str(body.get("fuente") or "directo").strip()
             accion = str(body.get("accion") or "Visita a la Portada").strip()
             extra_device = str(body.get("extraDevice") or "").strip()
-            res = record_auraflow_visit(raw_ip, ua, ruta, fuente, accion, extra_device)
+            cookie_hdr = self.headers.get("Cookie", "")
+            is_owner = "aura_super_auth=" in cookie_hdr
+            res = record_auraflow_visit(raw_ip, ua, ruta, fuente, accion, extra_device, is_owner=is_owner)
             self._send_json(res)
             return
 
@@ -2105,6 +2120,9 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/sso/send-code":
             email = body.get("email", "usuario@empresa.cr").strip() or "usuario@empresa.cr"
+            if not apps_api.sso_account_allowed(email):
+                self._send_json({"error": "No hay una cuenta activa con ese correo en AuraFlow App Portal."}, status=403)
+                return
             code_6 = f"{random.randint(100000, 999999)}"
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             conn = get_connection()
@@ -2151,7 +2169,7 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                 """
                 msg.attach(MIMEText(text_body, "plain", "utf-8"))
                 msg.attach(MIMEText(html_body, "html", "utf-8"))
-                with smtplib.SMTP_SSL("mail.spacemail.com", 465, timeout=10) as smtp:
+                with smtplib.SMTP_SSL("mail.auraflowtech.lat", 465, timeout=10) as smtp:
                     smtp.login("support@auraflowtech.lat", os.environ.get("ADMIN_SMTP_PASS", ""))
                     smtp.sendmail("support@auraflowtech.lat", [email], msg.as_string())
                 email_sent = True
@@ -2180,10 +2198,15 @@ class AuraRequestHandler(SimpleHTTPRequestHandler):
                 cur.execute("UPDATE sso_sessions SET verified = 1 WHERE id = ?", (row["id"],))
                 conn.commit()
                 conn.close()
+                try:
+                    token = apps_api.issue_token(email)
+                except ValueError as exc:
+                    self._send_json({"verified": False, "error": str(exc)}, status=403)
+                    return
                 self._send_json({
                     "verified": True,
                     "email": email,
-                    "token": apps_api.issue_token(email),
+                    "token": token,
                     "message": "✅ Sesión SSO AuraFlow ID Cloud iniciada. Acceso habilitado a los 16 subdominios.",
                 })
                 return

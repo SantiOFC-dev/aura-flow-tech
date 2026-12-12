@@ -9,12 +9,19 @@ const WebP = require("node-webpmux");
 const stirlingPdf = require("./stirling_pdf");
 
 // Gateway unificado: agentes OpenClaw vía Framework (8200) con respaldo directo a 8095
+const DEFAULT_AGENT_REQUEST_TIMEOUT_MS = 15_000;
+
 async function agentFetch(opts = {}) {
+  const signal = opts.signal || AbortSignal.timeout(DEFAULT_AGENT_REQUEST_TIMEOUT_MS);
+  const requestOpts = { ...opts, signal };
   try {
-    const r = await fetch("http://127.0.0.1:8200/api/agent", { ...opts, signal: AbortSignal.timeout(40000) });
+    const r = await fetch("http://127.0.0.1:8200/api/agent", requestOpts);
     if (r.ok) return r;
-  } catch (e) {}
-  return fetch("http://127.0.0.1:8095/api/chat", opts);
+    await r.body?.cancel().catch(() => {});
+  } catch (e) {
+    if (signal.aborted) throw e;
+  }
+  return fetch("http://127.0.0.1:8095/api/chat", { ...opts, signal });
 }
 
 const DB_PATH = path.join(__dirname, "..", "backend", "aura_flow.db");
@@ -36,6 +43,9 @@ function saveBotData(data) {
 }
 
 async function runAiHelper(action, args = [], timeoutMs = 45000) {
+  const isChatAction = action === "chat";
+  const totalBudgetMs = isChatAction ? Math.min(timeoutMs, 25_000) : timeoutMs;
+  const startedAt = Date.now();
   // 1. Gateway unificado AuraFlow Framework (8200): personalidad + memoria + agentes
   if (action === "chat") {
     try {
@@ -50,7 +60,7 @@ async function runAiHelper(action, args = [], timeoutMs = 45000) {
           session_id: args[2] || null,
           sender_name: args[3] || null,
         }),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(Math.min(totalBudgetMs, 12_000)),
       });
       const data = await res.json();
       if (data && data.ok && data.reply) {
@@ -58,6 +68,9 @@ async function runAiHelper(action, args = [], timeoutMs = 45000) {
       }
     } catch (e) {
       // Fallback a proceso local si el gateway no responde
+      if (e.name === "TimeoutError" || e.name === "AbortError") {
+        return { ok: false, error: "La respuesta de IA excedió el límite de tiempo." };
+      }
     }
   } else if (action === "vision") {
     try {
@@ -80,7 +93,8 @@ async function runAiHelper(action, args = [], timeoutMs = 45000) {
   // 2. Fallback a proceso local Python si el gateway está reiniciando
   return new Promise((resolve) => {
     const helperPath = path.join(__dirname, "ai_helper.py");
-    execFile("python3", [helperPath, action, ...args], { timeout: timeoutMs }, (err, stdout, stderr) => {
+    const remainingMs = isChatAction ? Math.max(1, totalBudgetMs - (Date.now() - startedAt)) : timeoutMs;
+    execFile("python3", [helperPath, action, ...args], { timeout: remainingMs }, (err, stdout, stderr) => {
       if (err) {
         return resolve({ ok: false, error: err.message || stderr || "Timeout" });
       }
@@ -94,23 +108,31 @@ async function runAiHelper(action, args = [], timeoutMs = 45000) {
   });
 }
 
-async function askAgentViaGateway(agentSlug, message, systemPrompt, sessionId, timeoutMs = 40000) {
+async function askAgentViaGateway(agentSlug, message, systemPrompt, sessionId, timeoutMs = 25000) {
+  const totalBudgetMs = Math.min(timeoutMs, 25_000);
+  const startedAt = Date.now();
   try {
     const res = await fetch("http://127.0.0.1:8200/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt: message, channel: "whatsapp", agent_slug: agentSlug, system_prompt: systemPrompt || null, session_id: sessionId || null }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(Math.min(totalBudgetMs, 15_000)),
     });
     const d = await res.json();
     if (d && d.ok && d.reply) return d;
-  } catch (e) {}
+  } catch (e) {
+    if (e.name === "TimeoutError" || e.name === "AbortError") {
+      return { ok: false, error: "La respuesta del agente excedió el límite de tiempo." };
+    }
+  }
   // Fallback directo a OpenClaw si el gateway no responde
+  const remainingMs = totalBudgetMs - (Date.now() - startedAt);
+  if (remainingMs <= 0) return { ok: false, error: "Se agotó el tiempo de respuesta del agente." };
   const res = await fetch("http://127.0.0.1:8095/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ agent_slug: agentSlug, message, system_prompt: systemPrompt || "", session_id: sessionId || "wa" }),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(remainingMs),
   });
   return res.json();
 }
@@ -1157,6 +1179,7 @@ const VALID_COMMANDS = new Set([
   // Multimedia, Stickers & Descargas
   "dl", "descargar", "video", "musica", "música", "mp3", "audio", "foto", "img", "imagen", "tiktok", "ig",
   "sticker", "s", "steal", "stealn", "ss", "soundsticker", "sa", "stickeraudio", "saudio", "sconaudio",
+  "zap", "zaps", "instant",
   "attp",
   "sets", "stealtext",
 
@@ -1201,6 +1224,19 @@ function inferCommandIntent(rawText, isOwner = false) {
 
   if (/^(dame|mu[eé]strame|ver|abre|env[ií]ame)?\s*(el\s+)?(men[uú]|comandos|ayuda)(\.|!)?$/i.test(low) || /(qu[eé] comandos tienes|lista de comandos)/i.test(low)) {
     return "-menu";
+  }
+
+  // Detección natural de Sound Sticker / Sticker con sonido (estilo TTStickers)
+  if (/(?:sticker|stiker).*(?:con\s+)?(?:audio|sonido|voz)|(?:con\s+)?(?:audio|sonido).*(?:sticker|stiker)|sound\s*sticker/i.test(low)) {
+    const urlInText = t.match(/https?:\/\/[^\s]+/i);
+    if (urlInText) {
+      return `-ss ${urlInText[0]}`;
+    }
+    const phraseMatch = t.match(/(?:que\s+diga|con\s+(?:el\s+)?texto|diciendo|texto)\s*[:"]?\s*(.+?)"?$/i);
+    if (phraseMatch && phraseMatch[1].trim()) {
+      return `-ss ${phraseMatch[1].trim()}`;
+    }
+    return "-ss __demo__";
   }
 
   // Detección natural de generación de imagen
@@ -2897,7 +2933,7 @@ async function handleBotCommand(rawMessage, context = {}) {
 
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 32000);
+      const timer = setTimeout(() => controller.abort(), 20000);
       const syncedPrompt = `${userPrompt}\n\n[Sistema AuraFlow: Si el usuario pide ejecutar una acción del bot, responde SOLO con [RUN_CMD: -comando argumentos] usando alguno de: ${AI_COMMAND_CATALOG}]`;
       const res = await agentFetch({
         method: "POST",
@@ -3458,6 +3494,9 @@ async function handleBotCommand(rawMessage, context = {}) {
     let customAuthor = userSet.author;
 
     let stickerText = (arg || "").trim();
+    const isDemoIntent = stickerText === "__demo__";
+    if (isDemoIntent) stickerText = "";
+
     if (stickerText.includes("|")) {
       const p = stickerText.split("|").map((x) => x.trim());
       stickerText = p[0];
@@ -3466,22 +3505,57 @@ async function handleBotCommand(rawMessage, context = {}) {
     }
 
     if (!stickerText && context.quotedText) {
-      stickerText = context.quotedText.slice(0, 120);
+      stickerText = context.quotedText.slice(0, 200);
+    }
+
+    // Detectar enlace de video (TikTok, Instagram, Facebook, YouTube, X, etc.) estilo TTStickers
+    const urlMatch = (stickerText || "").match(/https?:\/\/[^\s]+/i);
+    if (urlMatch) {
+      try {
+        const { downloadMedia } = require("./downloader");
+        const mediaUrl = urlMatch[0];
+        const overlayText = stickerText.replace(mediaUrl, "").trim();
+        const dl = await downloadMedia(mediaUrl, "video");
+        if (!dl?.buffer || dl.buffer.length === 0) {
+          return { reply: "⚠️ No pude descargar el video de ese enlace para convertirlo en Sound Sticker." };
+        }
+        const stickerBuffer = await imageToSticker(dl.buffer, customPack, customAuthor, overlayText);
+        if (!stickerBuffer) {
+          return { reply: "⚠️ Descargué el video pero no se pudo convertir a sticker WebP animado." };
+        }
+        const extractedAudio = stickerBuffer?.audioBuffer && stickerBuffer.audioBuffer.length > 0 ? stickerBuffer.audioBuffer : null;
+        return {
+          reply: `🔊 *Sound Sticker desde enlace*\n🎬 _${(dl.title || "Video").slice(0, 60)}_`,
+          stickerBuffer,
+          audioBuffer: extractedAudio,
+          ttsText: extractedAudio ? null : (overlayText || "AuraFlow Sound Sticker"),
+          ttsLang: "es",
+          voice: "es-CR-JuanNeural",
+          node_badge: "SOUND STICKER • URL",
+        };
+      } catch (dlErr) {
+        return { reply: `⚠️ No pude crear el Sound Sticker desde ese enlace: ${dlErr.message}` };
+      }
     }
 
     const visualBuffer = context.imageBuffer || (context.mediaType !== "audio" ? context.mediaBuffer : null);
     const hasAudio = Boolean(context.audioBuffer && context.audioBuffer.length > 0);
 
     if (!stickerText && !visualBuffer && !hasAudio) {
-      return {
-        reply:
-          "🔊 *Sound Sticker Nativo (-ss / -soundsticker)*\n\n" +
-          "📌 *Usos:*\n" +
-          "• `-ss ¡Pura vida mae!` — Sticker de texto con voz IA\n" +
-          "• Responde a una *foto o sticker* con `-ss Hola mundo` — Foto + voz IA\n" +
-          "• Responde a una *nota de voz* con `-ss Texto del sticker` — Audio real + sticker",
-        node_badge: "SOUND STICKER",
-      };
+      if (isDemoIntent) {
+        stickerText = "¡Pura vida! ⚡";
+      } else {
+        return {
+          reply:
+            "🔊 *Sound Sticker Nativo (-ss / -soundsticker)*\n\n" +
+            "📌 *Usos:*\n" +
+            "• `-ss <link de TikTok/IG/YouTube/FB/X>` — Video de red social a Sticker con su audio original\n" +
+            "• `-ss ¡Pura vida mae!` — Sticker de texto con voz IA\n" +
+            "• Responde a un *video, foto o sticker* con `-ss` — Conserva audio original o agrega voz IA\n" +
+            "• Responde a una *nota de voz* con `-ss Texto del sticker` — Audio real + sticker",
+          node_badge: "SOUND STICKER",
+        };
+      }
     }
 
     const phraseForAudio = stickerText || "¡Pura vida mae! Aquí está tu sticker con sonido.";
@@ -3492,14 +3566,39 @@ async function handleBotCommand(rawMessage, context = {}) {
       stickerBuffer = await createTextSticker(stickerText || "🔊 Sound Sticker", customPack, customAuthor);
     }
 
+    const finalAudio = (stickerBuffer?.audioBuffer && stickerBuffer.audioBuffer.length > 0)
+      ? stickerBuffer.audioBuffer
+      : (hasAudio ? context.audioBuffer : null);
+
     return {
-      reply: `🔊 *Sound Sticker Generado*\n${hasAudio ? "🎙️ Audio original adjuntado" : `🎙️ Voz IA: _"${phraseForAudio}"_`}`,
+      reply: `🔊 *Sound Sticker Generado*\n${finalAudio ? "🎙️ Audio original adjuntado" : `🎙️ Voz IA: _"${phraseForAudio}"_`}`,
       stickerBuffer,
-      audioBuffer: hasAudio ? context.audioBuffer : null,
-      ttsText: hasAudio ? null : phraseForAudio,
+      audioBuffer: finalAudio,
+      ttsText: finalAudio ? null : phraseForAudio,
       ttsLang: "es",
       voice: "es-CR-JuanNeural",
       node_badge: "SOUND STICKER",
+    };
+  }
+
+  // 31b-zap. -zap (-zaps, -instant) — WhatsApp Zaps (Instants: fotos/videos efímeros nativos)
+  if (["zap", "zaps", "instant"].includes(cmd)) {
+    const isVideo = context.mediaType === "video";
+    const zapBuf = isVideo ? context.mediaBuffer : (context.imageBuffer || (context.mediaType === "image" ? context.mediaBuffer : null));
+    if (!zapBuf || zapBuf.length === 0) {
+      return {
+        reply:
+          "⚡ *WhatsApp Zap (-zap / -instant)*\n\n" +
+          "📌 *Uso:* Responde a una *foto o video* (o envía uno con caption `-zap`) para enviarlo como **Zap efímero** (`instantImageMessage` / `instantVideoMessage`).",
+        node_badge: "WHATSAPP ZAP",
+      };
+    }
+    return {
+      reply: `⚡ *WhatsApp Zap enviado* (${isVideo ? "Video" : "Foto"} efímero)`,
+      zapBuffer: zapBuf,
+      zapType: isVideo ? "video" : "image",
+      zapCaption: (arg || "").trim(),
+      node_badge: "WHATSAPP ZAP",
     };
   }
 

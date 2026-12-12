@@ -1,322 +1,225 @@
 /**
  * AuraFlow Tech — Internationalization (i18n) Engine (ES / EN)
- * Auto-detects visitor browser language and provides instant manual toggle.
  */
 
 const AURA_I18N = {
   es: {
-    // Nav
-    nav_services: "Servicios",
-    nav_invoicing: "Facturación v4.4",
-    nav_booking: "Agendar Cita",
-    nav_cloud: "Ecosistema Cloud",
-    nav_support: "Centro de Soporte",
-    nav_pulso: "Pulso de Fe 🕊️",
+    brand_sub: "Software • IA • Cloud",
+    nav_services: "Soluciones",
+    nav_projects: "Proyectos",
+    nav_booking: "Agendar",
+    nav_support: "Soporte",
     nav_cta_whatsapp: "WhatsApp",
-    nav_cta_booking: "Agendar Cita",
-    nav_cta_booking_short: "Cita",
-    nav_free_trial: "24h Gratis",
+    nav_cta_booking: "Agendar Diagnóstico",
+    nav_cta_booking_short: "Agendar",
+    mobile_ai_chat: "Asistente IA 24/7",
 
-    // Hero
-    hero_badge_lounge: "Miembro Oficial de AI Lounge (#6,519 • Founder L2)",
-    hero_badge_location: "🇨🇷 Pérez Zeledón, Costa Rica",
-    hero_title: 'Software a Medida, Agentes con IA y <br class="hidden sm:inline" /><span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-500">Facturación Electrónica v4.4</span>',
-    hero_subtitle: "Diseñamos y operamos sistemas cloud robustos, asistentes de WhatsApp 24/7 y plataformas de facturación en estricto cumplimiento con el Ministerio de Hacienda para empresas y comercios en Costa Rica.",
-    hero_btn_app: "🚀 Entrar a la Plataforma (24h Gratis)",
-    hero_btn_call: "📅 Agendar Videollamada (15 min)",
-    hero_btn_wa: "💬 WhatsApp Directo (+506 8941-8680)",
-    hero_btn_services: "💼 Catálogo de Servicios →",
-    kpi_hacienda: "Hacienda CR v4.4",
-    kpi_bots: "Bots con IA Activos",
-    kpi_platforms: "Plataformas Cloud",
-    kpi_support: "Soporte Pérez Zeledón",
+    hero_badge_location: "Costa Rica • Ingeniería para LATAM",
+    hero_badge_live: "Sistemas en Producción 24/7",
+    hero_title: 'Software a Medida, Automatización con IA e <br class="hidden sm:inline" /><span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-indigo-400">Infraestructura Cloud</span>',
+    hero_subtitle: "Construimos agentes inteligentes, plataformas web a medida y servidores blindados que ahorran horas de operación y trabajan 24/7 para tu empresa en Costa Rica y Latinoamérica.",
+    hero_btn_call: "Agendar Diagnóstico (15 min)",
+    hero_btn_wa: "WhatsApp Directo (+506 8941-8680)",
+    kpi_1: "Agentes IA & Monitoreo",
+    kpi_2: "Ingeniería Directa",
+    kpi_3: "Seguridad & Respaldos",
 
-    // Services
-    serv_tag: "Especialidades",
-    serv_title: "Servicios de Ingeniería y Software",
-    serv_desc: "Soluciones de alta disponibilidad desarrolladas para la operación diaria de tu negocio.",
+    serv_tag: "3 Pilares de Ingeniería",
+    serv_title: "Lo que Construimos y Operamos",
+    serv_desc: "Tecnología real en producción, diseñada sin intermediarios para resolver cuellos de botella operativos.",
 
-    serv_fac_tag: "Hacienda Costa Rica",
-    serv_fac_title: "Facturación Electrónica v4.4",
-    serv_fac_desc: "Emisión instantánea de Factura Electrónica, Tiquete Electrónico, Notas de Crédito y FEC. Totalmente integrada a tu Punto de Venta (POS), control de inventarios y reportes para contadores.",
-    serv_fac_f1: "✅ Validación en vivo con llave criptográfica y API de Hacienda.",
-    serv_fac_f2: "✅ Cero cobros ocultos por documento emitido.",
-    serv_fac_f3: "✅ Instalación y acompañamiento técnico local.",
-    btn_activate_fac: "🚀 Activar Facturador (24h Gratis) →",
-    serv_fac_btn1: "📅 Agendar Asesoría Factura v4.4 →",
-    serv_fac_btn2: "💬 Cotizar por WhatsApp",
+    p1_tag: "Pilar 01 • Inteligencia Artificial",
+    p1_title: "Agentes IA & Automatización",
+    p1_desc: "Bots de WhatsApp y Telegram 24/7, atención y agendamiento automático, reportes diarios y conexión directa con tu CRM, correos y hojas de cálculo.",
+    p1_f1: "Asistentes entrenados con tu negocio y procesamiento de notas de voz.",
+    p1_f2: "Agendamiento automático de citas, recordatorios y calificación de leads.",
+    p1_f3: "Flujos automáticos entre WhatsApp, Telegram, Google Sheets, correo y APIs.",
+    p1_cta: "Cotizar Automatización IA",
 
-    serv_soft_tag: "Desarrollo Web & Cloud",
-    serv_soft_title: "Software a la Medida & APIs",
-    serv_soft_desc: "Arquitectura e ingeniería de software para empresas que necesitan digitalizar sus procesos: portales administrativos, paneles en tiempo real, integración con bases de datos y APIs REST seguras.",
-    serv_soft_f1: "✅ Código limpio, escalable y alojado en servidores dedicados.",
-    serv_soft_f2: "✅ Paneles de control adaptados a las métricas de tu empresa.",
-    serv_soft_f3: "✅ Seguridad SSL, respaldos automáticos y monitoreo continuo.",
-    btn_start_platform: "🚀 Iniciar en la Plataforma →",
-    serv_soft_btn1: "📅 Agendar Evaluación de Proyecto →",
-    serv_soft_btn2: "Ver catálogo completo",
+    p2_tag: "Pilar 02 • Ingeniería Full-Stack",
+    p2_title: "Software Web & Plataformas a Medida",
+    p2_desc: "Paneles administrativos, portales SaaS, APIs REST seguras, sistemas POS y herramientas construidas exactamente para la operación real de cada empresa.",
+    p2_f1: "Dashboards en tiempo real, control de usuarios, roles y trazabilidad.",
+    p2_f2: "Integración con pasarelas, bases de datos y facturación bajo demanda.",
+    p2_f3: "Arquitectura rápida, escalable y lista para escritorio y móvil.",
+    p2_cta: "Evaluar mi Proyecto",
 
-    serv_ai_tag: "Inteligencia Artificial",
-    serv_ai_title: "Bots de WhatsApp & Agentes IA 24/7",
-    serv_ai_desc: "Asistentes virtuales entrenados con la información de tu catálogo o servicios. Responden preguntas de clientes, procesan notas de voz, agendan citas y derivan a tu equipo sin fricción.",
-    serv_ai_f1: "✅ Conexión multi-dispositivo sin riesgo de bloqueo.",
-    serv_ai_f2: "✅ Comprensión de lenguaje natural y procesamiento de audio.",
-    serv_ai_f3: "✅ Integración con bases de datos y sistemas de ventas.",
-    btn_create_bot: "🚀 Crear mi Bot (24h Gratis) →",
-    serv_ai_btn1: "💬 Explorar WaBot Control →",
-    serv_ai_btn2: "⚡ AuraAgent Studio",
+    p3_tag: "Pilar 03 • Infraestructura & Defensa",
+    p3_title: "Cloud, Redes & Ciberseguridad",
+    p3_desc: "Servidores Linux y Docker blindados, VPN privadas, respaldos automáticos, monitoreo 24/7 y soluciones técnicas de red para empresas e ISPs.",
+    p3_f1: "Endurecimiento de VPS (SSH por llave, firewall UFW, Fail2ban y SSL).",
+    p3_f2: "VPN corporativas (WireGuard), backups diarios y alertas en tiempo real.",
+    p3_f3: "Diagnóstico de latencia, telemetría y operación para redes FTTH / ISP.",
+    p3_cta: "Auditar Infraestructura",
 
-    serv_net_tag: "Infraestructura & Ops",
-    serv_net_title: "Redes, Servidores Cloud & Streaming",
-    serv_net_desc: "Operación y mantenimiento de servidores Linux, Docker, redes VPN seguras, diagnóstico de latencia FTTH con NetScan y plataformas de radio web Push-To-Talk con radar táctico.",
-    serv_net_f1: "✅ Monitoreo de latencia y disponibilidad 24/7.",
-    serv_net_f2: "✅ Servidores dedicados optimizados para alto tráfico.",
-    serv_net_f3: "✅ Diagnóstico técnico presencial y remoto.",
-    btn_netscan_saas: "🚀 NetScan Cloud SaaS →",
-    serv_net_btn1: "📅 Agendar Soporte Técnico →",
-    serv_net_btn2: "📡 Ver estado 24/7",
+    proj_tag: "Ingeniería Comprobada",
+    proj_title: "Plataformas Propias en Producción",
+    proj_status: "Ver Estado de Sistemas 24/7",
+    proj_1_desc: "Portal modular multi-inquilino con acceso unificado a herramientas de automatización, gestión comercial y asistentes IA.",
+    proj_2_desc: "Plataforma cloud de diagnóstico de red, latencia, órdenes técnicas y mapeo GIS para proveedores de internet y fibra óptica.",
+    proj_3_desc: "Plataforma web PWA de alta disponibilidad con contenido automatizado diario, transmisión en vivo y backend propio.",
+    proj_open: "Explorar plataforma →",
 
-    // Booking
     book_tag: "Atención Directa",
-    book_title: "Agenda una Videollamada con el Fundador",
-    book_desc: "Selecciona el tipo de reunión que mejor se adapte a tu necesidad y reserva directamente en la agenda oficial del Ing. Santiago Delgado:",
-
-    b1_title: "Demostración Rápida",
-    b1_desc: "Videollamada breve para resolver dudas de software o cotizaciones.",
+    book_title: "Agenda una Videollamada Directa",
+    book_desc: "Sin vendedores intermediarios: conversa directo con ingeniería sobre tu proyecto, automatización o infraestructura.",
+    b1_title: "Diagnóstico Rápido",
+    b1_desc: "Reunión breve para entender tu necesidad, validar viabilidad y darte una ruta clara.",
     b1_cta: "Reservar horario →",
-
-    b2_title: "Facturación v4.4",
-    b2_desc: "Asesoría de instalación y conexión con Hacienda para tu comercio.",
+    b2_title: "Consultoría IA & Cloud",
+    b2_desc: "Revisión de automatizaciones, arquitectura de servidores, redes o ciberseguridad.",
     b2_cta: "Reservar horario →",
-
-    b3_title: "Consultoría Técnica",
-    b3_desc: "Análisis de arquitectura, servidores o incidencias de software.",
+    b3_title: "Software a Medida",
+    b3_desc: "Levantamiento técnico de requerimientos, alcance y propuesta de desarrollo.",
     b3_cta: "Reservar horario →",
 
-    b4_title: "Software a Medida",
-    b4_desc: "Levantamiento de requerimientos y presupuesto de proyecto.",
-    b4_cta: "Reservar horario →",
-
-    // Ecosystem
-    eco_tag: "Infraestructura en Producción",
-    eco_title: "Ecosistema Cloud AuraFlow",
-    eco_status: "Servicios 100% Operativos",
-
-    eco_ai_desc: "Chat privado con múltiples modelos de inteligencia artificial.",
-    eco_agent_desc: "Agentes autónomos con herramientas, código y memoria persistente.",
-    eco_wabot_desc: "Asistente WhatsApp con IA, notas de voz, bloqueos y automatización.",
-    eco_fac_desc: "Facturación electrónica Hacienda Costa Rica para comercios.",
-    eco_netscan_desc: "Escaneo, latencia y diagnóstico para redes ISP y fibra óptica.",
-    eco_radio_desc: "Walkie-talkie Push-To-Talk táctico con radar GPS en tiempo real.",
-    eco_pulso_desc: "Ministerio cristiano, transmisiones en vivo y Biblia Online.",
-    eco_support_desc: "Mesa de ayuda, estado y reservas con Ing. Santiago Delgado.",
-
-    // Founder
     founder_name: "Ing. Santiago Delgado Leiva",
-    founder_lounge: "AI Lounge Member #6,519 • Founder L2",
-    founder_role: "Full Stack • AI & Cloud Architect",
-    founder_bio: "Fundador de AuraFlow Tech. Especialista en arquitectura de software empresarial, automatización con agentes de Inteligencia Artificial, redes ISP/FTTH y sistemas de Facturación Electrónica v4.4 para comercios en Costa Rica.",
-    founder_ai_lounge: "🟠 Perfil AI Lounge",
-    founder_wa: "💬 WhatsApp Directo",
-    founder_card: "📇 Tarjeta Digital",
+    founder_role: "Founder • Full-Stack, AI Automation & Cloud Security",
+    founder_bio: "Fundador de AuraFlow Tech. Ingeniero especializado en agentes de Inteligencia Artificial, desarrollo de plataformas web a medida, automatización de procesos e infraestructura Linux/Cloud segura.",
+    founder_wa: "WhatsApp Directo",
+    founder_card: "Tarjeta Digital",
 
-    // Footer
-    footer_tag: "San Isidro de El General, Pérez Zeledón, Costa Rica",
+    footer_tag: "• Costa Rica & Latinoamérica",
     footer_privacy: "Privacidad (Ley 8968)",
-    footer_terms: "Términos y Contratación",
+    footer_terms: "Términos",
     footer_support: "Soporte y Citas",
-    footer_radar: "🔒 Radar Privado",
-    footer_status: "Estado",
+    footer_status: "Estado 24/7",
     footer_rights: "© 2026 AuraFlow Tech • Ing. Santiago Delgado Leiva. Todos los derechos reservados.",
-    footer_cloud_status: "Sistemas Cloud en Operación Continua",
+    footer_cloud_status: "Infraestructura Cloud Protegida 24/7",
 
-    // Cookie Banner
-    cookie_title: "Privacidad y Cookies en Costa Rica",
-    cookie_desc: "En AuraFlow Tech usamos cookies técnicas esenciales y telemetría analítica anónima para optimizar la velocidad y seguridad de nuestros servicios, en estricto apego a la <strong>Ley N° 8968</strong> y supervisión de la <strong>PRODHAB</strong>.",
+    cookie_title: "Privacidad y Cookies",
+    cookie_desc: "En AuraFlow Tech usamos cookies técnicas esenciales y telemetría anónima para optimizar la velocidad y seguridad de nuestros servicios, en apego a la <strong>Ley N° 8968</strong> de Costa Rica.",
     cookie_policy: "Leer Política →",
     cookie_accept: "Aceptar",
 
-    // Floating AI Chat Widget
-    chat_trigger: "💬 Asistente IA 24/7",
+    chat_trigger: "Asistente IA 24/7",
     chat_trigger_title: "Abrir Asistente IA 24/7",
     chat_header_title: "Asistente AuraFlow IA",
-    chat_header_sub: "Ing. Santiago Delgado • Costa Rica",
-    chat_welcome_1: "👋 ¡Hola! Soy el <strong>Asistente Inteligente de AuraFlow Tech</strong>.",
-    chat_welcome_2: "¿En qué puedo ayudarte hoy sobre nuestras soluciones o proyectos?",
-    chat_qp_fac: "🧾 Facturación v4.4",
-    chat_qp_bot: "🤖 Bots WhatsApp",
-    chat_qp_trial: "🚀 Prueba 24h en App",
-    chat_qp_call: "📅 Agendar Cita",
+    chat_header_sub: "AuraFlow Tech • Costa Rica",
+    chat_welcome_1: "Hola, soy el <strong>Asistente IA de AuraFlow Tech</strong>.",
+    chat_welcome_2: "¿Qué te gustaría construir o automatizar hoy?",
+    chat_qp_ai: "Agentes IA & Bots",
+    chat_qp_soft: "Software a Medida",
+    chat_qp_cloud: "Cloud & Seguridad",
+    chat_qp_call: "Agendar Cita",
     chat_input_ph: "Escribe tu consulta...",
     chat_typing: "Escribiendo respuesta...",
     chat_error: "No pude conectar en este momento. Escríbenos directo a WhatsApp (+506 8941-8680).",
-    chat_prompt_fac: "¿Cómo funciona la Facturación Electrónica v4.4 en Costa Rica?",
-    chat_prompt_bot: "¿Cómo crear un bot de WhatsApp con IA para mi negocio?",
-    chat_prompt_trial: "¿Cómo entro a la plataforma con las 24 horas gratis?",
-    chat_prompt_call: "Quiero agendar una videollamada con el Ing. Santiago Delgado",
-    btn_scroll_top: "Subir al inicio",
+    chat_prompt_ai: "¿Cómo funcionan los agentes IA y bots de WhatsApp/Telegram 24/7?",
+    chat_prompt_soft: "Necesito desarrollar una plataforma web o software a medida",
+    chat_prompt_cloud: "Quiero blindar mi servidor VPS, VPN o infraestructura cloud",
+    chat_prompt_call: "Quiero agendar un diagnóstico de 15 minutos con el Ing. Santiago Delgado"
   },
 
   en: {
-    // Nav
-    nav_services: "Services",
-    nav_invoicing: "Invoicing v4.4",
+    brand_sub: "Software • AI • Cloud",
+    nav_services: "Solutions",
+    nav_projects: "Projects",
     nav_booking: "Book a Call",
-    nav_cloud: "Cloud Ecosystem",
-    nav_support: "Support Center",
-    nav_pulso: "Pulso de Fe 🕊️",
+    nav_support: "Support",
     nav_cta_whatsapp: "WhatsApp",
-    nav_cta_booking: "Book a Call",
+    nav_cta_booking: "Book Discovery",
     nav_cta_booking_short: "Book",
-    nav_free_trial: "24h Free",
+    mobile_ai_chat: "24/7 AI Assistant",
 
-    // Hero
-    hero_badge_lounge: "Official AI Lounge Member (#6,519 • Founder L2)",
-    hero_badge_location: "🇨🇷 Pérez Zeledón, Costa Rica",
-    hero_title: 'Custom Software, AI Agents & <br class="hidden sm:inline" /><span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-500">Electronic Invoicing v4.4</span>',
-    hero_subtitle: "We architect and operate high-performance cloud infrastructure, 24/7 AI WhatsApp assistants, and tax-compliant invoicing systems for businesses across Costa Rica and international clients.",
-    hero_btn_app: "🚀 Access Platform (24h Free)",
-    hero_btn_call: "📅 Book Video Call (15 min)",
-    hero_btn_wa: "💬 Direct WhatsApp (+506 8941-8680)",
-    hero_btn_services: "💼 Services Catalog →",
-    kpi_hacienda: "Hacienda CR v4.4",
-    kpi_bots: "Active AI Bots",
-    kpi_platforms: "Cloud Platforms",
-    kpi_support: "Costa Rica Support",
+    hero_badge_location: "Costa Rica • Engineering for LATAM & Global",
+    hero_badge_live: "Systems Running 24/7",
+    hero_title: 'Custom Software, AI Automation &amp; <br class="hidden sm:inline" /><span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-indigo-400">Cloud Infrastructure</span>',
+    hero_subtitle: "We build intelligent 24/7 agents, custom web platforms, and hardened cloud servers that save operational hours and scale your business across Costa Rica and Latin America.",
+    hero_btn_call: "Book Discovery Call (15 min)",
+    hero_btn_wa: "Direct WhatsApp (+506 8941-8680)",
+    kpi_1: "AI Agents & Monitoring",
+    kpi_2: "Direct Engineering",
+    kpi_3: "Security & Backups",
 
-    // Services
-    serv_tag: "Core Capabilities",
-    serv_title: "Software & Cloud Engineering Services",
-    serv_desc: "Mission-critical, high-availability technology built for continuous business operations.",
+    serv_tag: "3 Core Engineering Pillars",
+    serv_title: "What We Build and Operate",
+    serv_desc: "Production-grade technology engineered directly with the founder to eliminate operational bottlenecks.",
 
-    serv_fac_tag: "Costa Rica Tax Authority",
-    serv_fac_title: "Electronic Invoicing v4.4",
-    serv_fac_desc: "Instant issuance of Electronic Invoices, Tickets, Credit Notes, and FEC. Fully integrated with Point of Sale (POS), real-time inventory management, and CPA tax reporting.",
-    serv_fac_f1: "✅ Live validation with cryptographic key (.p12) and Hacienda API.",
-    serv_fac_f2: "✅ Zero hidden fees per emitted document.",
-    serv_fac_f3: "✅ Fast deployment and direct engineer support in Costa Rica.",
-    btn_activate_fac: "🚀 Activate Invoicing (24h Free) →",
-    serv_fac_btn1: "📅 Schedule Invoicing Call →",
-    serv_fac_btn2: "💬 Get WhatsApp Quote",
+    p1_tag: "Pillar 01 • Artificial Intelligence",
+    p1_title: "AI Agents & Automation",
+    p1_desc: "24/7 WhatsApp and Telegram bots, automated customer support and booking, daily reports, and seamless integration with CRMs, email, and spreadsheets.",
+    p1_f1: "Assistants trained on your business data with voice-note processing.",
+    p1_f2: "Automated appointment scheduling, reminders, and lead qualification.",
+    p1_f3: "End-to-end workflows linking WhatsApp, Telegram, Google Sheets, email, and APIs.",
+    p1_cta: "Quote AI Automation",
 
-    serv_soft_tag: "Web & Cloud Development",
-    serv_soft_title: "Custom Software & APIs",
-    serv_soft_desc: "End-to-end software architecture for companies modernizing their workflows: admin portals, real-time telemetry dashboards, relational databases, and secure REST APIs.",
-    serv_soft_f1: "✅ Clean, scalable codebase hosted on dedicated Linux instances.",
-    serv_soft_f2: "✅ Bespoke control panels tailored to your company's KPIs.",
-    serv_soft_f3: "✅ TLS/SSL encryption, automated backups, and 24/7 monitoring.",
-    btn_start_platform: "🚀 Launch Platform →",
-    serv_soft_btn1: "📅 Schedule Project Call →",
-    serv_soft_btn2: "Full Services Catalog",
+    p2_tag: "Pillar 02 • Full-Stack Engineering",
+    p2_title: "Custom Web Software & Platforms",
+    p2_desc: "Admin dashboards, SaaS portals, secure REST APIs, POS systems, and tailor-made internal tools built around your real daily workflow.",
+    p2_f1: "Real-time dashboards, role-based access control, and full auditability.",
+    p2_f2: "Payment gateways, relational databases, and local invoicing on demand.",
+    p2_f3: "Fast, scalable architecture optimized for desktop and mobile.",
+    p2_cta: "Scope My Project",
 
-    serv_ai_tag: "Artificial Intelligence",
-    serv_ai_title: "WhatsApp Bots & 24/7 AI Agents",
-    serv_ai_desc: "Intelligent virtual agents trained on your business data. They handle inquiries, transcribe voice notes, schedule appointments, and seamlessly escalate to human staff.",
-    serv_ai_f1: "✅ Multi-device WhatsApp connection without ban risk.",
-    serv_ai_f2: "✅ Natural language understanding & audio voice note transcription.",
-    serv_ai_f3: "✅ Direct database sync and automated CRM integration.",
-    btn_create_bot: "🚀 Build My Bot (24h Free) →",
-    serv_ai_btn1: "💬 Explore WaBot Control →",
-    serv_ai_btn2: "⚡ AuraAgent Studio",
+    p3_tag: "Pillar 03 • Infrastructure & Defense",
+    p3_title: "Cloud, Networks & Cybersecurity",
+    p3_desc: "Hardened Linux and Docker servers, private VPNs, automated backups, 24/7 monitoring, and network telemetry for enterprises and ISPs.",
+    p3_f1: "VPS hardening (key-only SSH, UFW firewall, Fail2ban, and TLS/SSL).",
+    p3_f2: "Private WireGuard VPNs, daily automated backups, and live alerts.",
+    p3_f3: "Latency diagnostics, telemetry, and FTTH / ISP network operations.",
+    p3_cta: "Audit Infrastructure",
 
-    serv_net_tag: "Infrastructure & Ops",
-    serv_net_title: "Networks, Cloud Servers & Streaming",
-    serv_net_desc: "Linux server administration, Docker container orchestration, secure WireGuard VPNs, NetScan FTTH latency auditing, and Push-To-Talk web radio platforms with live tactical radar.",
-    serv_net_f1: "✅ 24/7 latency and uptime monitoring.",
-    serv_net_f2: "✅ High-traffic dedicated Linux VPS deployments.",
-    serv_net_f3: "✅ On-site and remote network diagnostics.",
-    btn_netscan_saas: "🚀 NetScan Cloud SaaS →",
-    serv_net_btn1: "📅 Book Technical Support →",
-    serv_net_btn2: "📡 24/7 Network Status",
+    proj_tag: "Proven Engineering",
+    proj_title: "Live Production Platforms",
+    proj_status: "View 24/7 System Status",
+    proj_1_desc: "Multi-tenant SaaS workspace providing unified access to automation tools, commercial operations, and AI assistants.",
+    proj_2_desc: "Cloud network diagnostics, latency monitoring, field work orders, and GIS mapping built for ISPs and fiber operators.",
+    proj_3_desc: "High-availability PWA web platform featuring automated daily content, live streaming, and a dedicated backend.",
+    proj_open: "Explore platform →",
 
-    // Booking
     book_tag: "Direct Consultation",
-    book_title: "Schedule a Video Call with the Founder",
-    book_desc: "Choose the meeting duration that best matches your goals and book directly on Ing. Santiago Delgado's official calendar:",
+    book_title: "Book a Direct Engineering Call",
+    book_desc: "No sales middlemen — speak directly with the founder about your software, automation, or cloud infrastructure.",
+    b1_title: "Quick Discovery",
+    b1_desc: "Short call to understand your goal, check feasibility, and map out the next steps.",
+    b1_cta: "Pick a time →",
+    b2_title: "AI & Cloud Consulting",
+    b2_desc: "Review automations, Linux server architecture, networks, or cybersecurity hardening.",
+    b2_cta: "Pick a time →",
+    b3_title: "Custom Software",
+    b3_desc: "Technical requirements gathering, scope definition, and development proposal.",
+    b3_cta: "Pick a time →",
 
-    b1_title: "Quick Demo",
-    b1_desc: "Brief video meeting for software demonstrations or quotes.",
-    b1_cta: "Book Time Slot →",
-
-    b2_title: "Invoicing v4.4",
-    b2_desc: "Setup and Costa Rica Hacienda tax integration advice.",
-    b2_cta: "Book Time Slot →",
-
-    b3_title: "Technical Consulting",
-    b3_desc: "Architecture analysis, server auditing, or software troubleshooting.",
-    b3_cta: "Book Time Slot →",
-
-    b4_title: "Custom Software",
-    b4_desc: "Requirements gathering and comprehensive project budgeting.",
-    b4_cta: "Book Time Slot →",
-
-    // Ecosystem
-    eco_tag: "Production Infrastructure",
-    eco_title: "AuraFlow Cloud Ecosystem",
-    eco_status: "All Systems 100% Operational",
-
-    eco_ai_desc: "Private multi-model artificial intelligence chat console.",
-    eco_agent_desc: "Autonomous agents with tools, Python execution, and persistent memory.",
-    eco_wabot_desc: "AI WhatsApp assistant with audio transcription and CRM flows.",
-    eco_fac_desc: "Costa Rica Hacienda v4.4 compliant electronic invoicing.",
-    eco_netscan_desc: "Network monitoring, latency inspection, and FTTH diagnostics.",
-    eco_radio_desc: "Tactical Push-To-Talk walkie-talkie with live GPS radar.",
-    eco_pulso_desc: "Christian ministry, live streaming, and Online Bible portal.",
-    eco_support_desc: "Helpdesk, cloud status, and direct calendar bookings with Santiago.",
-
-    // Founder
     founder_name: "Ing. Santiago Delgado Leiva",
-    founder_lounge: "AI Lounge Member #6,519 • Founder L2",
-    founder_role: "Full Stack • AI & Cloud Architect",
-    founder_bio: "Founder of AuraFlow Tech. Specialist in enterprise software architecture, AI agent automation, ISP/FTTH networks, and v4.4 Electronic Invoicing for Costa Rican businesses.",
-    founder_ai_lounge: "🟠 AI Lounge Profile",
-    founder_wa: "💬 Direct WhatsApp",
-    founder_card: "📇 Digital Contact Card",
+    founder_role: "Founder • Full-Stack, AI Automation & Cloud Security",
+    founder_bio: "Founder of AuraFlow Tech. Software engineer specializing in AI agents, custom web platforms, workflow automation, and hardened Linux/Cloud infrastructure.",
+    founder_wa: "Direct WhatsApp",
+    founder_card: "Digital Card",
 
-    // Footer
-    footer_tag: "San Isidro de El General, Pérez Zeledón, Costa Rica",
+    footer_tag: "• Costa Rica & Latin America",
     footer_privacy: "Privacy Policy (Law 8968)",
-    footer_terms: "Terms of Service",
+    footer_terms: "Terms",
     footer_support: "Support & Bookings",
-    footer_radar: "🔒 Radar Privado",
-    footer_status: "Status",
+    footer_status: "24/7 Status",
     footer_rights: "© 2026 AuraFlow Tech • Ing. Santiago Delgado Leiva. All rights reserved.",
-    footer_cloud_status: "Continuous Cloud Operations",
+    footer_cloud_status: "Protected 24/7 Cloud Infrastructure",
 
-    // Cookie Banner
-    cookie_title: "Privacy & Cookies Notice",
-    cookie_desc: "At AuraFlow Tech we utilize essential technical cookies and anonymous telemetry to optimize system speed and security, in full compliance with Costa Rica <strong>Law N° 8968</strong> and <strong>PRODHAB</strong>.",
+    cookie_title: "Privacy & Cookies",
+    cookie_desc: "AuraFlow Tech uses essential technical cookies and anonymous telemetry to optimize speed and security, in compliance with Costa Rica's <strong>Law N° 8968</strong>.",
     cookie_policy: "Read Policy →",
     cookie_accept: "Accept",
 
-    // Floating AI Chat Widget
-    chat_trigger: "💬 24/7 AI Assistant",
+    chat_trigger: "24/7 AI Assistant",
     chat_trigger_title: "Open 24/7 AI Assistant",
     chat_header_title: "AuraFlow AI Assistant",
-    chat_header_sub: "Ing. Santiago Delgado • Costa Rica",
-    chat_welcome_1: "👋 Hi! I am the <strong>AuraFlow Tech AI Assistant</strong>.",
-    chat_welcome_2: "How can I assist you today with our software solutions or projects?",
-    chat_qp_fac: "🧾 Invoicing v4.4",
-    chat_qp_bot: "🤖 WhatsApp Bots",
-    chat_qp_trial: "🚀 24h App Trial",
-    chat_qp_call: "📅 Book a Call",
-    chat_input_ph: "Type your question here...",
+    chat_header_sub: "AuraFlow Tech • Costa Rica",
+    chat_welcome_1: "Hi, I am the <strong>AuraFlow Tech AI Assistant</strong>.",
+    chat_welcome_2: "What would you like to build or automate today?",
+    chat_qp_ai: "AI Agents & Bots",
+    chat_qp_soft: "Custom Software",
+    chat_qp_cloud: "Cloud & Security",
+    chat_qp_call: "Book a Call",
+    chat_input_ph: "Type your question...",
     chat_typing: "Typing response...",
     chat_error: "Unable to connect right now. Message us directly on WhatsApp (+506 8941-8680).",
-    chat_prompt_fac: "How does Electronic Invoicing v4.4 in Costa Rica work?",
-    chat_prompt_bot: "How can I set up an AI WhatsApp bot for my business?",
-    chat_prompt_trial: "How do I access the platform with the 24-hour free trial?",
-    chat_prompt_call: "I want to schedule a video call with Eng. Santiago Delgado",
-    btn_scroll_top: "Back to top",
+    chat_prompt_ai: "How do 24/7 WhatsApp and Telegram AI agents work?",
+    chat_prompt_soft: "I need to build a custom web platform or software",
+    chat_prompt_cloud: "I want to harden my VPS, VPN, or cloud infrastructure",
+    chat_prompt_call: "I want to book a 15-minute discovery call with Eng. Santiago Delgado"
   }
 };
 
-/**
- * Detect user's preferred language:
- * 1. Stored choice in localStorage ('es' or 'en')
- * 2. Browser language (navigator.language)
- * 3. Default to 'es'
- */
 function detectPreferredLanguage() {
   try {
     const saved = localStorage.getItem("aura_lang");
@@ -327,66 +230,49 @@ function detectPreferredLanguage() {
   return "es";
 }
 
-/**
- * Apply selected language to all data-i18n elements
- */
 function setAuraLang(lang, persist = true) {
   const currentLang = (lang === "en") ? "en" : "es";
   if (persist) {
-    try {
-      localStorage.setItem("aura_lang", currentLang);
-    } catch (e) {}
+    try { localStorage.setItem("aura_lang", currentLang); } catch (e) {}
   }
 
   document.documentElement.lang = currentLang;
 
-  // Update navbar pill buttons
   const btnEs = document.getElementById("lang-btn-es");
   const btnEn = document.getElementById("lang-btn-en");
   if (btnEs && btnEn) {
     if (currentLang === "es") {
-      btnEs.className = "px-2.5 py-1 rounded-lg transition-all text-sky-400 bg-sky-500/20 font-black text-[11px] shadow-sm";
-      btnEn.className = "px-2.5 py-1 rounded-lg transition-all text-slate-400 hover:text-white font-medium text-[11px]";
+      btnEs.className = "px-2 sm:px-2.5 py-1 rounded-lg transition-all text-sky-400 bg-sky-500/20 font-black text-[11px] shadow-sm";
+      btnEn.className = "px-2 sm:px-2.5 py-1 rounded-lg transition-all text-slate-400 hover:text-white font-medium text-[11px]";
     } else {
-      btnEn.className = "px-2.5 py-1 rounded-lg transition-all text-sky-400 bg-sky-500/20 font-black text-[11px] shadow-sm";
-      btnEs.className = "px-2.5 py-1 rounded-lg transition-all text-slate-400 hover:text-white font-medium text-[11px]";
+      btnEn.className = "px-2 sm:px-2.5 py-1 rounded-lg transition-all text-sky-400 bg-sky-500/20 font-black text-[11px] shadow-sm";
+      btnEs.className = "px-2 sm:px-2.5 py-1 rounded-lg transition-all text-slate-400 hover:text-white font-medium text-[11px]";
     }
   }
 
   const dict = AURA_I18N[currentLang] || AURA_I18N.es;
 
-  // Translate all [data-i18n]
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.getAttribute("data-i18n");
     const val = dict[key];
     if (val !== undefined) {
-      if (val.includes("<") && val.includes(">")) {
-        el.innerHTML = val;
-      } else {
-        el.textContent = val;
-      }
+      if (val.includes("<") && val.includes(">")) el.innerHTML = val;
+      else el.textContent = val;
     }
   });
 
-  // Translate all [data-i18n-ph] (placeholders)
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
     const key = el.getAttribute("data-i18n-ph");
     const val = dict[key];
-    if (val !== undefined) {
-      el.setAttribute("placeholder", val);
-    }
+    if (val !== undefined) el.setAttribute("placeholder", val);
   });
 
-  // Translate all [data-i18n-title]
   document.querySelectorAll("[data-i18n-title]").forEach((el) => {
     const key = el.getAttribute("data-i18n-title");
     const val = dict[key];
-    if (val !== undefined) {
-      el.setAttribute("title", val);
-    }
+    if (val !== undefined) el.setAttribute("title", val);
   });
 
-  // Dispatch custom event for dynamic components
   if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
     window.dispatchEvent(new CustomEvent("aura-lang-changed", { detail: { lang: currentLang } }));
   }
@@ -405,7 +291,6 @@ if (typeof window !== "undefined") {
   window.getAuraText = getAuraText;
 }
 
-// Auto-run on script load in browser
 (function () {
   if (typeof window === "undefined" || typeof document === "undefined") return;
   const initial = detectPreferredLanguage();

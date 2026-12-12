@@ -1,17 +1,23 @@
 {
-  "name": "AuraFlow Tech — AI & Cloud Architecture",
-  "short_name": "AuraFlow",
-  "description": "Ecosistema de Inteligencia Artificial, Bots de WhatsApp 24/7, Redes FTTH y Facturación Electrónica v4.4 por el Ing. Santiago Delgado Leiva.",
+  "name": "AuraFlow Tech — Software, IA & Cloud",
+  "short_name": "AuraFlow Tech",
+  "description": "Ingeniería de Software a Medida, Agentes IA 24/7 para WhatsApp y Telegram, e Infraestructura Cloud y Ciberseguridad para Costa Rica y Latinoamérica.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#030712",
+  "background_color": "#050811",
   "theme_color": "#0ea5e9",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/og-image.png",
-      "sizes": "1200x630",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     }

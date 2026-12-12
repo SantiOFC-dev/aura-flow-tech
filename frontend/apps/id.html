@@ -4,7 +4,7 @@
 <meta name="description" content="Cuenta única para todas las aplicaciones de AuraFlow Tech.">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/apps/common.css"><script src="/apps/common.js"></script>
-<style>.box{max-width:440px;margin:40px auto}.apps a{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--txt)}</style>
+<style>.box{max-width:440px;margin:40px auto}.apps .app-group+.app-group{margin-top:20px}.apps .app-group h3{margin:0 0 6px;color:var(--mut);font-size:.78rem;text-transform:uppercase;letter-spacing:.08em}.apps a{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--txt)}.apps a span:first-child{display:flex;flex-direction:column;gap:3px}.apps a small{color:var(--mut);font-size:.75rem}</style>
 </head><body><main>
 <div class="box">
   <div class="card" id="login" style="display:none">
@@ -25,8 +25,46 @@
   </div>
 </div>
 </main><script>
-const APPS=[["fac","🧾 Factura CR v4.4"],["pos","🛒 POS & Inventario"],["crm","📊 Kanban CRM"],["clinica","🏥 Clínicas"],["club","💎 Club de Lealtad"],
- ["bot","🤖 WaBot IA"],["builder","⚙️ Flow Studio"],["radio","📻 Radio PTT & GPS"],["admin","🛡️ Consola Admin"],["demo","🧪 Demo"]];
+const APP_GROUPS=[
+  ["Plataforma comercial",[
+    ["https://auraflowtech.lat","AuraFlow Tech","Web y CRM"],
+    ["https://app.auraflowtech.lat","App Portal","Clientes y workspace"],
+    ["https://pos.auraflowtech.lat","AuraFlow POS","Punto de venta"],
+    ["https://factura.auraflowtech.lat","Facturador CR","Factura electrónica"],
+    ["https://netscan.auraflowtech.lat","NetScan Cloud","ISP y FTTH"],
+    ["https://netscan.auraflowtech.lat/pro/","NetScan Pro","Herramientas de red"],
+    ["https://crm.auraflowtech.lat","REYCOM FieldOps","Operaciones de campo"]
+  ]],
+  ["Agentes y comunicaciones",[
+    ["https://agents.auraflowtech.lat","AuraAgent Studio","Agentes y aplicaciones IA"],
+    ["https://leads.auraflowtech.lat","AuraLeads","Prospección"],
+    ["https://ai.auraflowtech.lat","AuraFlow AI","Chat de IA"],
+    ["https://bot.auraflowtech.lat","WaBot","Asistente de WhatsApp"],
+    ["https://whatsappespia.auraflowtech.lat","WhatsApp Studio","Mensajería"],
+    ["https://radio.auraflowtech.lat","AuraFlow Radio","PTT y GPS"],
+    ["https://tg.auraflowtech.lat","Telegram Panel","Operaciones Telegram"]
+  ]],
+  ["Comunidad y productos",[
+    ["https://pulsodefe.org","Pulso de Fe","Comunidad"],
+    ["https://album.auraflowtech.lat","WanderAlbum","Fotos y mapas"],
+    ["https://nuestro1410.lat","Aniversario","Sitio y cupones"],
+    ["https://cobros.auraflowtech.lat","TiquiRifas","Rifas"],
+    ["https://portfolio.auraflowtech.lat","TapCard Pro","Tarjetas digitales"]
+  ]],
+  ["Administración y herramientas",[
+    ["https://panel.auraflowtech.lat","VPS Command Hub","Control del servidor"],
+    ["https://hub.auraflowtech.lat","AuraFlow API Hub","Panel de APIs"],
+    ["https://api.auraflowtech.lat/docs","API Docs","Documentación y gateway"],
+    ["https://db.auraflowtech.lat","Database Hub","Bases de datos"],
+    ["https://analytics.auraflowtech.lat","Umami","Analítica web"],
+    ["https://vault.auraflowtech.lat","Vaultwarden","Bóveda de contraseñas"],
+    ["https://it.auraflowtech.lat","IT Tools","Utilidades"],
+    ["https://files.auraflowtech.lat","FileBrowser","Archivos"],
+    ["https://ntfy.auraflowtech.lat","ntfy","Notificaciones"],
+    ["https://mail.auraflowtech.lat","Mailcow","Correo"],
+    ["https://ruijie.auraflowtech.lat","Ruijie","Router y red"]
+  ]]
+];
 function safeNext(){
   const n=new URLSearchParams(location.search).get("next"); if(!n) return null;
   try{const u=new URL(n); if(u.protocol==="https:"&&(u.hostname===AF.DOMAIN||u.hostname.endsWith("."+AF.DOMAIN))) return u.href;}catch(e){}
@@ -35,7 +73,7 @@ function safeNext(){
 function showLogged(email){
   AF.$("#login").style.display="none"; AF.$("#logged").style.display="block";
   AF.$("#who").textContent="Sesión iniciada como "+email;
-  AF.$("#apps").innerHTML=APPS.map(([s,n])=>`<a href="https://${s}.${AF.DOMAIN}"><span>${n}</span><span class="mut">${s}.${AF.DOMAIN} ↗</span></a>`).join("");
+  AF.$("#apps").innerHTML=APP_GROUPS.map(([group,apps])=>`<section class="app-group"><h3>${AF.esc(group)}</h3>${apps.map(([url,name,description])=>`<a href="${url}" target="_blank" rel="noopener noreferrer"><span><strong>${AF.esc(name)}</strong><small>${AF.esc(description)}</small></span><span class="mut">Abrir ↗</span></a>`).join("")}</section>`).join("");
 }
 (async()=>{
   const email=await AF.shell("id");
